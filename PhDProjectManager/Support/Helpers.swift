@@ -1,11 +1,27 @@
 import SwiftUI
+import AppKit
 
 enum Palette {
     static let colors = ["#5B8DEF", "#E8735A", "#4CB782", "#B07CE8", "#E8B04B", "#4BB5C9", "#E86A9A", "#8A94A6"]
     static let neutral = "#8A94A6"
 }
 
+/// 图表配色：浅色 / 深色模式各自选定的色阶（已用 dataviz 校验脚本检查色盲区分度）
+enum ChartPalette {
+    static let planned = Color(light: "#2a78d6", dark: "#3987e5")   // 蓝
+    static let actual = Color(light: "#1baf7a", dark: "#199e70")    // 青绿
+}
+
 extension Color {
+    /// 随系统外观切换的颜色
+    init(light: String, dark: String) {
+        let lightColor = NSColor(Color(hex: light))
+        let darkColor = NSColor(Color(hex: dark))
+        self.init(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? darkColor : lightColor
+        })
+    }
+
     init(hex: String) {
         var s = hex.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.hasPrefix("#") { s.removeFirst() }

@@ -133,7 +133,7 @@ final class TaskItem {
     /// 原计划已安排的分钟数（不含延长块、不含已取消）
     var plannedMinutes: Int {
         let seconds = blocks
-            .filter { !$0.isExtension && $0.status != .cancelled }
+            .filter(\.countsAsPlanned)
             .reduce(0.0) { $0 + $1.duration }
         return Int(seconds / 60)
     }
@@ -147,17 +147,7 @@ final class TaskItem {
 
     /// 实际用时 = 所有已确认时间块之和（完成块截止到完成时刻）
     var actualDuration: TimeInterval {
-        blocks.reduce(0) { acc, b in
-            switch b.status {
-            case .cancelled, .planned:
-                return acc
-            case .extended:
-                return acc + b.duration
-            case .completed:
-                let end = min(b.end, completedAt ?? b.end)
-                return acc + max(0, end.timeIntervalSince(b.start))
-            }
-        }
+        blocks.reduce(0) { $0 + $1.actualDuration }
     }
 
     func state(at now: Date = Date()) -> TaskState {
@@ -210,6 +200,22 @@ final class TimeBlock {
     }
 
     var duration: TimeInterval { end.timeIntervalSince(start) }
+
+    /// 是否计入"计划用时"：原计划块（非延长块）且未取消
+    var countsAsPlanned: Bool { !isExtension && status != .cancelled }
+
+    /// 计入"实际用时"的时长：已延长的块算全长，完成块截止到任务完成时刻，其余为 0
+    var actualDuration: TimeInterval {
+        switch status {
+        case .cancelled, .planned:
+            return 0
+        case .extended:
+            return duration
+        case .completed:
+            let stop = min(end, task?.completedAt ?? end)
+            return max(0, stop.timeIntervalSince(start))
+        }
+    }
 
     var colorHex: String { task?.colorHex ?? Palette.neutral }
 

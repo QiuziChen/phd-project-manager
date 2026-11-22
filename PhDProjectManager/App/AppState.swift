@@ -6,6 +6,7 @@ import Observation
 enum SidebarItem: Hashable {
     case today
     case calendar
+    case stats
     case project(PersistentIdentifier)
 }
 

@@ -32,21 +32,11 @@ struct DailyReportView: View {
     }
 
     private var plannedToday: TimeInterval {
-        todayBlocks.filter { !$0.isExtension }.reduce(0) { $0 + $1.duration }
+        todayBlocks.filter(\.countsAsPlanned).reduce(0) { $0 + $1.duration }
     }
 
     private var actualToday: TimeInterval {
-        todayBlocks.reduce(0) { acc, b in
-            switch b.status {
-            case .extended:
-                return acc + b.duration
-            case .completed:
-                let end = min(b.end, b.task?.completedAt ?? b.end)
-                return acc + max(0, end.timeIntervalSince(b.start))
-            default:
-                return acc
-            }
-        }
+        todayBlocks.reduce(0) { $0 + $1.actualDuration }
     }
 
     private var onTimeCount: Int {

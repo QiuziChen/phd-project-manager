@@ -28,6 +28,8 @@ struct RootView: View {
                         .tag(SidebarItem.today)
                     Label("日历", systemImage: "calendar")
                         .tag(SidebarItem.calendar)
+                    Label("统计", systemImage: "chart.bar.xaxis")
+                        .tag(SidebarItem.stats)
                 }
 
                 Section("项目") {
@@ -90,6 +92,8 @@ struct RootView: View {
             TodayView()
         case .calendar:
             CalendarWeekView()
+        case .stats:
+            StatsView()
         case .project(let id):
             if let project = projects.first(where: { $0.persistentModelID == id }) {
                 ProjectDetailView(project: project)
