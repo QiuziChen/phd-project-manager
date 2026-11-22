@@ -12,8 +12,7 @@ struct SettingsView: View {
     @AppStorage(Keys.panelShowToday) private var panelShowToday = true
     @AppStorage(Keys.panelShowWeek) private var panelShowWeek = true
     @AppStorage(Keys.panelShowProjects) private var panelShowProjects = true
-    @AppStorage(Keys.panelCorner) private var panelCorner = PanelCorner.topRight.rawValue
-    @AppStorage(Keys.panelLayer) private var panelLayer = PanelLayer.wallpaper.rawValue
+    @AppStorage(Keys.panelLayer) private var panelLayer = PanelLayer.aboveIcons.rawValue
     @AppStorage(Keys.panelOpacity) private var panelOpacity = 0.85
     @AppStorage(Keys.panelWidth) private var panelWidth = 340.0
 
@@ -68,8 +67,17 @@ struct SettingsView: View {
                         }
                         .toggleStyle(.checkbox)
                     }
-                    Picker("位置", selection: $panelCorner) {
-                        ForEach(PanelCorner.allCases) { Text($0.title).tag($0.rawValue) }
+                    LabeledContent("位置") {
+                        HStack(spacing: 8) {
+                            Text(panelLayer == PanelLayer.aboveIcons.rawValue ? "直接拖动面板移动" : "切换到桌面层后可拖动")
+                                .foregroundStyle(.secondary)
+                            Menu("贴靠到") {
+                                ForEach(PanelCorner.allCases) { corner in
+                                    Button(corner.title) { DesktopPanelController.shared.snap(to: corner) }
+                                }
+                            }
+                            .fixedSize()
+                        }
                     }
                     Picker("层级", selection: $panelLayer) {
                         ForEach(PanelLayer.allCases) { Text($0.title).tag($0.rawValue) }
@@ -80,7 +88,7 @@ struct SettingsView: View {
                     LabeledContent("背景不透明度") {
                         Slider(value: $panelOpacity, in: 0.3...1)
                     }
-                    Text("壁纸层：面板在桌面图标下方，点击会穿透到桌面。选「桌面图标之上」可以点击时间块直接确认完成或延长。")
+                    Text("桌面层和系统小组件一样：在普通窗口之下，可以拖到任意位置（包括其他显示器），点击时间块可直接确认完成或延长，右键有更多选项。壁纸层在桌面图标之下，点击会穿透到桌面。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

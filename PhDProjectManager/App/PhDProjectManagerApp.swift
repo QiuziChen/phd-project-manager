@@ -16,7 +16,9 @@ struct PhDProjectManagerApp: App {
             Keys.panelShowWeek: true,
             Keys.panelShowProjects: true,
             Keys.panelCorner: PanelCorner.topRight.rawValue,
-            Keys.panelLayer: PanelLayer.wallpaper.rawValue,
+            Keys.panelOffsetX: Double(PanelPlacement.margin),
+            Keys.panelOffsetY: Double(PanelPlacement.margin),
+            Keys.panelLayer: PanelLayer.aboveIcons.rawValue,
             Keys.panelOpacity: 0.85,
             Keys.panelWidth: 340.0,
         ])
@@ -81,6 +83,9 @@ enum Keys {
     static let panelShowWeek = "desktopPanelShowWeek"
     static let panelShowProjects = "desktopPanelShowProjects"
     static let panelCorner = "desktopPanelCorner"
+    static let panelOffsetX = "desktopPanelOffsetX"
+    static let panelOffsetY = "desktopPanelOffsetY"
+    static let panelScreen = "desktopPanelScreen"
     static let panelLayer = "desktopPanelLayer"
     static let panelOpacity = "desktopPanelOpacity"
     static let panelWidth = "desktopPanelWidth"

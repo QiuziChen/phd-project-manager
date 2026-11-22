@@ -5,6 +5,9 @@ import SwiftData
 struct DesktopPanelView: View {
     /// 内容尺寸变化时回调，用于让窗口贴合内容
     var onSizeChange: (CGSize) -> Void = { _ in }
+    /// 拖动面板（由窗口控制器移动窗口）
+    var onDragChanged: () -> Void = {}
+    var onDragEnded: () -> Void = {}
 
     @Environment(AppState.self) private var appState
 
@@ -16,12 +19,12 @@ struct DesktopPanelView: View {
     @AppStorage(Keys.panelShowToday) private var showToday = true
     @AppStorage(Keys.panelShowWeek) private var showWeek = true
     @AppStorage(Keys.panelShowProjects) private var showProjects = true
-    @AppStorage(Keys.panelLayer) private var layerRaw = PanelLayer.wallpaper.rawValue
+    @AppStorage(Keys.panelLayer) private var layerRaw = PanelLayer.aboveIcons.rawValue
     @AppStorage(Keys.panelWidth) private var width = 340.0
 
     private let cal = Calendar.app
     private var now: Date { appState.now }
-    private var interactive: Bool { (PanelLayer(rawValue: layerRaw) ?? .wallpaper).isInteractive }
+    private var interactive: Bool { (PanelLayer(rawValue: layerRaw) ?? .aboveIcons).isInteractive }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -33,11 +36,34 @@ struct DesktopPanelView: View {
         .padding(18)
         .frame(width: width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+        .contentShape(Rectangle())
+        // 按住面板任意位置拖动（与点击时间块不冲突：移动超过 3pt 才算拖动）
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                .onChanged { _ in onDragChanged() }
+                .onEnded { _ in onDragEnded() }
+        )
+        .contextMenu { panelMenu }
         .background(GeometryReader { geo in
             Color.clear.preference(key: PanelSizeKey.self, value: geo.size)
         })
         .onPreferenceChange(PanelSizeKey.self) { onSizeChange($0) }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    // MARK: - 右键菜单
+
+    @ViewBuilder
+    private var panelMenu: some View {
+        Button("打开主窗口") { appState.bringToFront() }
+        Menu("贴靠到") {
+            ForEach(PanelCorner.allCases) { corner in
+                Button(corner.title) { DesktopPanelController.shared.snap(to: corner) }
+            }
+        }
+        Divider()
+        Button("桌面面板设置…") { DesktopPanelController.shared.openSettings() }
+        Button("隐藏桌面面板") { DesktopPanelController.shared.hide() }
     }
 
     // MARK: - 头部
