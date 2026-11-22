@@ -40,6 +40,8 @@ struct PhDProjectManagerApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         // 必须在启动完成前设置通知代理，才能接住"点击通知启动 App"的响应
+        // 作为测试宿主时不登记通知，避免改动真实的提醒
+        guard !Persistence.isRunningTests else { return }
         NotificationService.shared.configure()
     }
 

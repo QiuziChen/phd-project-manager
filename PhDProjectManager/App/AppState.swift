@@ -30,8 +30,18 @@ final class AppState {
 }
 
 enum Persistence {
+    /// 作为单元测试宿主运行时为 true：此时使用内存数据库，不触碰真实数据
+    static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
+    static let schema = Schema([Project.self, Milestone.self, TaskItem.self, TimeBlock.self])
+
+    /// 内存数据库（测试、预览用）
+    @MainActor static func makeInMemoryContainer() throws -> ModelContainer {
+        try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+    }
+
     @MainActor static let container: ModelContainer = {
-        let schema = Schema([Project.self, Milestone.self, TaskItem.self, TimeBlock.self])
+        if isRunningTests, let memory = try? makeInMemoryContainer() { return memory }
         let dir = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PhDProjectManager", isDirectory: true)
