@@ -44,10 +44,12 @@ struct DesktopPanelView: View {
                 .onEnded { _ in onDragEnded() }
         )
         .contextMenu { panelMenu }
+        // 直接在 GeometryReader 里上报尺寸（PreferenceKey 经过 contextMenu 等修饰后收不到真实值）
         .background(GeometryReader { geo in
-            Color.clear.preference(key: PanelSizeKey.self, value: geo.size)
+            Color.clear
+                .onAppear { onSizeChange(geo.size) }
+                .onChange(of: geo.size) { _, size in onSizeChange(size) }
         })
-        .onPreferenceChange(PanelSizeKey.self) { onSizeChange($0) }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
@@ -185,11 +187,6 @@ struct DesktopPanelView: View {
 }
 
 // MARK: - 组件
-
-private struct PanelSizeKey: PreferenceKey {
-    static var defaultValue: CGSize = .zero
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
-}
 
 private struct PanelSection<Content: View>: View {
     let title: String
