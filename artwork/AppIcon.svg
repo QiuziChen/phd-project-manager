@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x2=".85" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#147781"/><stop offset=".48" stop-color="#104C61"/><stop offset="1" stop-color="#132B45"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".8" y2="1">
+      <stop stop-color="#51A3A1"/><stop offset="1" stop-color="#102C43"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".85" y2="1">
+      <stop stop-color="#FFFFFF"/><stop offset=".55" stop-color="#F5FFF5"/><stop offset="1" stop-color="#B4E9DC"/>
+    </linearGradient>
+    <linearGradient id="fly" x2="1" y2=".8">
+      <stop stop-color="#409B99"/><stop offset=".45" stop-color="#6EDAC2"/><stop offset="1" stop-color="#BCF7D5"/>
+    </linearGradient>
+    <path id="pennant" d="M514 291 C583 314 644 328 739 296 Q758 290 749 309 L692 414 Q687 424 693 433 L752 514 Q762 530 744 536 C651 565 597 558 514 531 Z"/>
+    <path id="page" d="M277 336 Q277 314 299 310 C378 298 438 244 507 244 Q544 244 567 260 L567 520 C490 478 418 558 331 572 L331 729 Q331 758 304 758 Q277 758 277 731 Z"/>
+  </defs>
+  <rect x="100" y="106" width="824" height="824" rx="188" fill="#0C263A" opacity=".13"/>
+  <rect x="100" y="100" width="824" height="824" rx="188" fill="url(#tile)"/>
+  <rect x="103" y="103" width="818" height="818" rx="185" fill="none" stroke="url(#edge)" stroke-width="6"/>
+  <g transform="translate(0 12)" fill="#102D40" opacity=".35">
+    <use xlink:href="#pennant"/><use xlink:href="#page"/>
+  </g>
+  <use xlink:href="#pennant" fill="url(#fly)"/>
+  <path d="M514 291 L567 260 L567 520 L514 546 Z" fill="#3C8D8E"/>
+  <use xlink:href="#page" fill="url(#paper)"/>
+  <path d="M371 267 V334 M475 222 V288" fill="none" stroke="#19596A" stroke-width="39" stroke-linecap="round"/>
+  <path d="M371 266 V323 M475 221 V277" fill="none" stroke="#A9F5DA" stroke-width="23" stroke-linecap="round"/>
+  <path d="M350 405 C404 393 441 353 509 352" fill="none" stroke="#1D6471" stroke-width="18" stroke-linecap="round"/>
+</svg>

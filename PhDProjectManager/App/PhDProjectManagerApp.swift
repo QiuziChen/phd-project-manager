@@ -49,7 +49,9 @@ struct PhDProjectManagerApp: App {
             Button("Quit PhD Project Manager") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         } label: {
-            Image(systemName: "calendar")
+            Image("MenuBarMark")
+                .renderingMode(.template)
+                .accessibilityLabel("PhD Project Manager")
             if appState.awaitingCount > 0 { Text("\(appState.awaitingCount)") }
         }
 
