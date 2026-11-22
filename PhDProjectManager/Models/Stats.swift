@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 // MARK: - 统计周期
 
@@ -158,5 +159,64 @@ struct PeriodStats {
         upcoming = open
             .filter { $0.plannedDue.map { next.contains($0) && $0 < next.end } ?? false }
             .sorted { ($0.plannedDue ?? now) < ($1.plannedDue ?? now) }
+    }
+}
+
+// MARK: - 回顾笔记读写
+
+@MainActor
+enum ReviewNoteStore {
+    /// 某个周期的笔记（按周期开始时间落在区间内匹配，避免时区变化导致对不上）
+    static func note(for period: StatsPeriod, in interval: DateInterval, context: ModelContext) -> ReviewNote? {
+        let raw = period.rawValue
+        let start = interval.start
+        let end = interval.end
+        let descriptor = FetchDescriptor<ReviewNote>(
+            predicate: #Predicate { $0.periodRaw == raw && $0.periodStart >= start && $0.periodStart < end }
+        )
+        return try? context.fetch(descriptor).first
+    }
+
+    /// 保存笔记：没有则新建；内容清空则删除；内容未变则不动
+    @discardableResult
+    static func save(_ text: String, for period: StatsPeriod, in interval: DateInterval,
+                     context: ModelContext, now: Date = Date()) -> ReviewNote? {
+        let isEmpty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if let note = note(for: period, in: interval, context: context) {
+            if isEmpty {
+                context.delete(note)
+                try? context.save()
+                return nil
+            }
+            guard note.text != text else { return note }
+            note.text = text
+            note.updatedAt = now
+            try? context.save()
+            return note
+        }
+        guard !isEmpty else { return nil }
+        let note = ReviewNote(periodRaw: period.rawValue, periodStart: interval.start, text: text)
+        note.createdAt = now
+        note.updatedAt = now
+        context.insert(note)
+        try? context.save()
+        return note
+    }
+
+    /// 笔记模板
+    static func template(for period: StatsPeriod) -> String {
+        let p = period.title
+        return "✅ 做得好的：\n\n⚠️ 遇到的问题：\n\n🎯 下\(p)重点：\n"
+    }
+
+    /// 本期数据摘要，插入到笔记里方便回看
+    static func summary(_ s: PeriodStats) -> String {
+        var parts = ["完成 \(s.completed.count) 项"]
+        if let rate = s.onTimeRate { parts.append("按时完成率 \(Int((rate * 100).rounded()))%") }
+        parts.append("实际用时 \(Fmt.duration(s.actualTime))（计划 \(Fmt.duration(s.plannedTime))）")
+        if s.extensionCount > 0 { parts.append("延长 \(s.extensionCount) 次") }
+        if !s.lateCompleted.isEmpty { parts.append("拖延完成 \(s.lateCompleted.count) 项") }
+        if !s.overdueOpen.isEmpty { parts.append("逾期未完成 \(s.overdueOpen.count) 项") }
+        return "📊 " + parts.joined(separator: "，") + "。"
     }
 }

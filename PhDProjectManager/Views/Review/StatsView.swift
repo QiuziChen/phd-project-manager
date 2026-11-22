@@ -54,6 +54,13 @@ struct StatsView: View {
                 estimateCard(stats)
             }
             reviewCard(stats)
+            ReviewNoteCard(
+                period: period,
+                interval: interval,
+                summary: ReviewNoteStore.summary(stats),
+                onSelectPeriod: { anchor = $0 }
+            )
+            .id("\(period.rawValue)-\(interval.start.timeIntervalSinceReferenceDate)")
         }
         .padding(24)
         .frame(maxWidth: 900, alignment: .leading)

@@ -39,6 +39,11 @@ struct DailyReportView: View {
         todayBlocks.reduce(0) { $0 + $1.actualDuration }
     }
 
+    /// 周五到周日提示写周回顾
+    private var isEndOfWeek: Bool {
+        [6, 7, 1].contains(cal.component(.weekday, from: now))
+    }
+
     private var onTimeCount: Int {
         completedToday.filter { ($0.delayDays(now: now) ?? 0) <= 0 }.count
     }
@@ -126,6 +131,12 @@ struct DailyReportView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                if isEndOfWeek {
+                    Button("写本周回顾") {
+                        dismiss()
+                        appState.selection = .stats
+                    }
+                }
                 Button("完成汇报") { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }

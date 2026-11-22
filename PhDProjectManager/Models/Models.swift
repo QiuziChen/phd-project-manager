@@ -242,3 +242,24 @@ final class TimeBlock {
         status == .planned && !(task?.isCompleted ?? true)
     }
 }
+
+// MARK: - 回顾笔记
+
+/// 每周 / 每月一条的回顾笔记
+@Model
+final class ReviewNote {
+    var uid: UUID = UUID()
+    /// StatsPeriod 的 rawValue
+    var periodRaw: String = "week"
+    /// 所属周期的开始时间
+    var periodStart: Date = Date()
+    var text: String = ""
+    var createdAt: Date = Date()
+    var updatedAt: Date = Date()
+
+    init(periodRaw: String, periodStart: Date, text: String) {
+        self.periodRaw = periodRaw
+        self.periodStart = periodStart
+        self.text = text
+    }
+}

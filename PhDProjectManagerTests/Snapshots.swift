@@ -122,6 +122,10 @@ struct Snapshots {
                               end: nowSlot.addingTimeInterval((offset + hours) * 3600))
             context.insert(b); b.task = reading
         }
+        // 上周的回顾笔记
+        let lastWeek = StatsPeriod.week.interval(containing: at(-3, 12))
+        ReviewNoteStore.save("✅ 做得好的：文献综述按计划推进\n⚠️ 遇到的问题：实验环境配置花了一整天\n🎯 下周重点：第二章实验",
+                             for: .week, in: lastWeek, context: context)
         try? context.save()
     }
 }
