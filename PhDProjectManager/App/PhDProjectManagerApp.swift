@@ -1,49 +1,62 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
 
 @main
 struct PhDProjectManagerApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var appState = AppState.shared
     @AppStorage(Keys.panelEnabled) private var panelEnabled = true
+    @AppStorage(Keys.panelShowWeek) private var showWeek = true
+    @AppStorage(Keys.panelShowToday) private var showToday = true
+    @AppStorage(Keys.panelShowProjects) private var showProjects = true
 
     init() {
         UserDefaults.standard.register(defaults: [
             Keys.reportHour: 18,
             Keys.reportMinute: 0,
+            Keys.appAppearance: AppAppearance.dark.rawValue,
+            Keys.textSize: TextSize.large.rawValue,
+            Keys.calendarZoom: 1.0,
+            Keys.calendarStartHour: 10,
+            Keys.calendarEndHour: 20,
             Keys.panelEnabled: true,
-            Keys.panelShowToday: true,
             Keys.panelShowWeek: true,
+            Keys.panelShowToday: true,
             Keys.panelShowProjects: true,
-            Keys.panelCorner: PanelCorner.topRight.rawValue,
-            Keys.panelOffsetX: Double(PanelPlacement.margin),
-            Keys.panelOffsetY: Double(PanelPlacement.margin),
+            Keys.widgetAppearance: WidgetAppearance.system.rawValue,
             Keys.panelLayer: PanelLayer.aboveIcons.rawValue,
             Keys.panelOpacity: 0.85,
-            Keys.panelWidth: 340.0,
+            Keys.smallWidgetSize: DesktopWidget.defaultUnit,
         ])
     }
 
     var body: some Scene {
-        Window("PhD 项目管理", id: "main") {
-            RootView()
-                .environment(appState)
-                .frame(minWidth: 960, minHeight: 620)
-        }
-        .defaultSize(width: 1180, height: 760)
-        .modelContainer(Persistence.container)
-        .commands {
-            CommandGroup(after: .newItem) {
-                Button("每日汇报") { appState.showDailyReport = true }
-                    .keyboardShortcut("r", modifiers: [.command, .shift])
-                Toggle("显示桌面面板", isOn: $panelEnabled)
-                    .keyboardShortcut("d", modifiers: [.command, .shift])
+        MenuBarExtra {
+            Button("Open Main Window") { appState.bringToFront() }
+            Button("Daily Report") {
+                appState.showDailyReport = true
+                appState.bringToFront()
             }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            Divider()
+            Toggle("Show Desktop Widgets", isOn: $panelEnabled)
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+            Toggle("Week", isOn: $showWeek).disabled(!panelEnabled)
+            Toggle("Today", isOn: $showToday).disabled(!panelEnabled)
+            Toggle("Projects", isOn: $showProjects).disabled(!panelEnabled)
+            Divider()
+            SettingsLink { Text("Settings…") }
+            Button("Quit PhD Project Manager") { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
+        } label: {
+            Image(systemName: "calendar")
+            if appState.awaitingCount > 0 { Text("\(appState.awaitingCount)") }
         }
 
         Settings {
             SettingsView()
                 .environment(appState)
+                .environment(\.locale, Locale(identifier: "en_US"))
         }
         .modelContainer(Persistence.container)
     }
@@ -52,41 +65,74 @@ struct PhDProjectManagerApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
-        // 必须在启动完成前设置通知代理，才能接住"点击通知启动 App"的响应
-        // 作为测试宿主时不登记通知，避免改动真实的提醒
+        // Configure notification responses before a notification-triggered launch completes.
         guard !Persistence.isRunningTests else { return }
         NotificationService.shared.configure()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !Persistence.isRunningTests else { return }
-        DesktopPanelController.shared.start()
+        AppAppearance.applyCurrent()
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in AppAppearance.applyCurrent() }
+        }
+        Persistence.migrateProjectColors()
+        DesktopPanelController.start()
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        false
-    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { AppState.shared.openMainWindow?() }
-        return true
+        AppState.shared.bringToFront()
+        return false
     }
 }
 
 enum Keys {
     static let reportHour = "dailyReportHour"
     static let reportMinute = "dailyReportMinute"
-
-    // 桌面面板
     static let panelEnabled = "desktopPanelEnabled"
     static let panelShowToday = "desktopPanelShowToday"
     static let panelShowWeek = "desktopPanelShowWeek"
     static let panelShowProjects = "desktopPanelShowProjects"
+    static let widgetAppearance = "desktopWidgetAppearance"
     static let panelCorner = "desktopPanelCorner"
     static let panelOffsetX = "desktopPanelOffsetX"
     static let panelOffsetY = "desktopPanelOffsetY"
     static let panelScreen = "desktopPanelScreen"
     static let panelLayer = "desktopPanelLayer"
     static let panelOpacity = "desktopPanelOpacity"
-    static let panelWidth = "desktopPanelWidth"
+    static let smallWidgetSize = "desktopWidgetUnitSide"
+    static let appAppearance = "appAppearance"
+    static let textSize = "textSize"
+    static let calendarZoom = "calendarZoom"
+    static let calendarStartHour = "calendarStartHour"
+    static let calendarEndHour = "calendarEndHour"
+}
+
+/// App-wide appearance. Dark by default; widgets follow it unless set separately.
+enum AppAppearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .system: return "System"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+
+    @MainActor static func applyCurrent() {
+        let value = AppAppearance(rawValue: UserDefaults.standard.string(forKey: Keys.appAppearance) ?? "") ?? .dark
+        if NSApp.appearance?.name != value.nsAppearance?.name { NSApp.appearance = value.nsAppearance }
+    }
 }

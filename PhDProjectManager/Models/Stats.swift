@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-// MARK: - 统计周期
+// MARK: - Reporting periods
 
 enum StatsPeriod: String, CaseIterable, Identifiable {
     case week
@@ -11,8 +11,8 @@ enum StatsPeriod: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .week: return "周"
-        case .month: return "月"
+        case .week: return "week"
+        case .month: return "month"
         }
     }
 
@@ -20,7 +20,7 @@ enum StatsPeriod: String, CaseIterable, Identifiable {
         self == .week ? .weekOfYear : .month
     }
 
-    /// 包含 date 的整周（周一开始）或整月
+    /// The Monday-based week or month containing the date.
     func interval(containing date: Date, calendar: Calendar = .app) -> DateInterval {
         calendar.dateInterval(of: component, for: date)
             ?? DateInterval(start: calendar.startOfDay(for: date), duration: 7 * 86400)
@@ -31,7 +31,7 @@ enum StatsPeriod: String, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - 统计结果
+// MARK: - Statistics
 
 struct DayHours: Identifiable {
     let day: Date
@@ -53,42 +53,42 @@ struct EstimateRow: Identifiable {
     let estimated: TimeInterval
     let actual: TimeInterval
     var id: UUID { task.uid }
-    /// 实际 / 预计 - 1，正数为超出预计
+    /// Actual divided by estimated time, minus one.
     var deviation: Double { estimated > 0 ? actual / estimated - 1 : 0 }
 }
 
-/// 某个统计周期内的完成情况。时间块按开始时间归属到某一天。
+/// Period statistics assign each block to its start date.
 @MainActor
 struct PeriodStats {
     let interval: DateInterval
     let days: [DayHours]
     let completed: [TaskItem]
-    /// 有计划完成时间、可以判断是否按时的已完成任务数
+    /// Completed tasks with a planned due date.
     let ratedCount: Int
     let onTimeCount: Int
-    /// 本期完成但拖延的任务（按拖延天数降序）
+    /// Late completions in descending order of delay.
     let lateCompleted: [TaskItem]
     let plannedTime: TimeInterval
     let actualTime: TimeInterval
     let extensionCount: Int
     let byProject: [ProjectHours]
     let estimates: [EstimateRow]
-    /// 截至 now 仍未完成且已过计划完成时间的任务
+    /// Open tasks past their planned due date.
     let overdueOpen: [TaskItem]
-    /// 计划完成时间落在下一个周期内的未完成任务
+    /// Open tasks due in the following period.
     let upcoming: [TaskItem]
 
     var onTimeRate: Double? {
         ratedCount == 0 ? nil : Double(onTimeCount) / Double(ratedCount)
     }
 
-    /// 拖延任务的平均拖延天数
+    /// Mean delay among late tasks.
     var averageDelayDays: Double? {
         let delays = lateCompleted.compactMap { $0.delayDays() }
         return delays.isEmpty ? nil : Double(delays.reduce(0, +)) / Double(delays.count)
     }
 
-    /// 总体估时偏差：Σ实际 / Σ预计 - 1
+    /// Aggregate bias equals total actual time divided by total estimated time, minus one.
     var estimateBias: Double? {
         let est = estimates.reduce(0) { $0 + $1.estimated }
         let act = estimates.reduce(0) { $0 + $1.actual }
@@ -103,7 +103,7 @@ struct PeriodStats {
          now: Date = Date(), calendar: Calendar = .app) {
         self.interval = interval
 
-        // 每日计划 / 实际用时
+        // Planned and actual time by day.
         var dayList: [DayHours] = []
         var cursor = calendar.startOfDay(for: interval.start)
         while cursor < interval.end {
@@ -127,7 +127,7 @@ struct PeriodStats {
         actualTime = dayList.reduce(0) { $0 + $1.actual }
         extensionCount = periodBlocks.filter { $0.isExtension }.count
 
-        // 完成情况
+        // Completions.
         let done = tasks
             .filter { $0.completedAt.map { interval.contains($0) && $0 < interval.end } ?? false }
             .sorted { ($0.completedAt ?? now) < ($1.completedAt ?? now) }
@@ -151,7 +151,7 @@ struct PeriodStats {
             .map { EstimateRow(task: $0, estimated: Double($0.estimatedMinutes) * 60, actual: $0.actualDuration) }
             .sorted { abs($0.deviation) > abs($1.deviation) }
 
-        // 回顾：逾期与下期到期
+        // Overdue and upcoming tasks.
         let open = tasks.filter { !$0.isCompleted }
         overdueOpen = open
             .filter { ($0.plannedDue ?? .distantFuture) < now }
@@ -162,11 +162,11 @@ struct PeriodStats {
     }
 }
 
-// MARK: - 回顾笔记读写
+// MARK: - Review note persistence
 
 @MainActor
 enum ReviewNoteStore {
-    /// 某个周期的笔记（按周期开始时间落在区间内匹配，避免时区变化导致对不上）
+    /// Match period starts within the interval to tolerate time-zone changes.
     static func note(for period: StatsPeriod, in interval: DateInterval, context: ModelContext) -> ReviewNote? {
         let raw = period.rawValue
         let start = interval.start
@@ -177,7 +177,7 @@ enum ReviewNoteStore {
         return try? context.fetch(descriptor).first
     }
 
-    /// 保存笔记：没有则新建；内容清空则删除；内容未变则不动
+    /// Insert new notes, delete empty notes, and skip unchanged notes.
     @discardableResult
     static func save(_ text: String, for period: StatsPeriod, in interval: DateInterval,
                      context: ModelContext, now: Date = Date()) -> ReviewNote? {
@@ -203,20 +203,20 @@ enum ReviewNoteStore {
         return note
     }
 
-    /// 笔记模板
+    /// Review template.
     static func template(for period: StatsPeriod) -> String {
         let p = period.title
-        return "✅ 做得好的：\n\n⚠️ 遇到的问题：\n\n🎯 下\(p)重点：\n"
+        return "Highlights\n\nChallenges\n\nPriorities for next \(p)\n"
     }
 
-    /// 本期数据摘要，插入到笔记里方便回看
+    /// A summary for insertion into a review note.
     static func summary(_ s: PeriodStats) -> String {
-        var parts = ["完成 \(s.completed.count) 项"]
-        if let rate = s.onTimeRate { parts.append("按时完成率 \(Int((rate * 100).rounded()))%") }
-        parts.append("实际用时 \(Fmt.duration(s.actualTime))（计划 \(Fmt.duration(s.plannedTime))）")
-        if s.extensionCount > 0 { parts.append("延长 \(s.extensionCount) 次") }
-        if !s.lateCompleted.isEmpty { parts.append("拖延完成 \(s.lateCompleted.count) 项") }
-        if !s.overdueOpen.isEmpty { parts.append("逾期未完成 \(s.overdueOpen.count) 项") }
-        return "📊 " + parts.joined(separator: "，") + "。"
+        var parts = ["Completed: \(s.completed.count)"]
+        if let rate = s.onTimeRate { parts.append("On-time rate: \(Int((rate * 100).rounded()))%") }
+        parts.append("Actual: \(Fmt.duration(s.actualTime)) (planned: \(Fmt.duration(s.plannedTime)))")
+        if s.extensionCount > 0 { parts.append("Extensions: \(s.extensionCount)") }
+        if !s.lateCompleted.isEmpty { parts.append("Completed late: \(s.lateCompleted.count)") }
+        if !s.overdueOpen.isEmpty { parts.append("Overdue: \(s.overdueOpen.count)") }
+        return "📊 " + parts.joined(separator: ", ") + "."
     }
 }

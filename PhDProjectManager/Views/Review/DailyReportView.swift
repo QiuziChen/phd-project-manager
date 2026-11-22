@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// 每日汇报：一次性确认当天所有待确认的时间块，并回顾今日完成情况
+/// Review pending blocks and today's completions.
 struct DailyReportView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppState.self) private var appState
@@ -39,7 +39,7 @@ struct DailyReportView: View {
         todayBlocks.reduce(0) { $0 + $1.actualDuration }
     }
 
-    /// 周五到周日提示写周回顾
+    /// Offer a weekly review from Friday through Sunday.
     private var isEndOfWeek: Bool {
         [6, 7, 1].contains(cal.component(.weekday, from: now))
     }
@@ -51,15 +51,15 @@ struct DailyReportView: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("每日汇报")
-                    .font(.title2.bold())
+                Text("Daily Report")
+                    .font(.appTitle2.bold())
                 Text(Fmt.fullDay(now))
                     .foregroundStyle(.secondary)
                 HStack(spacing: 22) {
-                    stat("完成任务", "\(completedToday.count)")
-                    stat("按时", completedToday.isEmpty ? "—" : "\(onTimeCount)/\(completedToday.count)")
-                    stat("计划用时", Fmt.duration(plannedToday))
-                    stat("实际用时", Fmt.duration(actualToday))
+                    stat("Tasks completed", "\(completedToday.count)")
+                    stat("On time", completedToday.isEmpty ? "—" : "\(onTimeCount)/\(completedToday.count)")
+                    stat("Planned time", Fmt.duration(plannedToday))
+                    stat("Actual time", Fmt.duration(actualToday))
                 }
                 .padding(.top, 8)
             }
@@ -70,9 +70,9 @@ struct DailyReportView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    SectionCard(title: "待确认", count: awaiting.count, tint: .orange) {
+                    SectionCard(title: "Awaiting review", count: awaiting.count, tint: .orange) {
                         if awaiting.isEmpty {
-                            Label("全部确认完毕", systemImage: "checkmark.seal")
+                            Label("All blocks reviewed", systemImage: "checkmark.seal")
                                 .foregroundStyle(.green)
                         } else {
                             ForEach(awaiting) { block in
@@ -85,26 +85,26 @@ struct DailyReportView: View {
                         }
                     }
 
-                    SectionCard(title: "今日完成", count: completedToday.count, tint: .green) {
+                    SectionCard(title: "Completed Today", count: completedToday.count, tint: .green) {
                         if completedToday.isEmpty {
-                            Text("今天还没有完成的任务。").foregroundStyle(.secondary)
+                            Text("No tasks completed today.").foregroundStyle(.secondary)
                         } else {
                             ForEach(completedToday) { task in
                                 HStack {
                                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(task.displayTitle)
-                                        Text(task.pathDescription).font(.caption).foregroundStyle(.secondary)
+                                        Text(task.pathDescription).font(.appCallout).foregroundStyle(.secondary)
                                     }
                                     Spacer()
                                     VStack(alignment: .trailing, spacing: 2) {
-                                        Text("预计 \(Fmt.minutes(task.estimatedMinutes)) · 实际 \(Fmt.duration(task.actualDuration))")
-                                            .font(.caption)
+                                        Text("Estimated \(Fmt.minutes(task.estimatedMinutes)) · Actual \(Fmt.duration(task.actualDuration))")
+                                            .font(.appCallout)
                                             .monospacedDigit()
                                         if let days = task.delayDays(now: now), days > 0 {
-                                            Text("拖延 \(days) 天").font(.caption).foregroundStyle(.orange)
+                                            Text("\(days) days late").font(.appCallout).foregroundStyle(.orange)
                                         } else {
-                                            Text("按时").font(.caption).foregroundStyle(.green)
+                                            Text("On time").font(.appCallout).foregroundStyle(.green)
                                         }
                                     }
                                 }
@@ -113,7 +113,7 @@ struct DailyReportView: View {
                     }
 
                     if !upcomingToday.isEmpty {
-                        SectionCard(title: "今日剩余安排", count: upcomingToday.count) {
+                        SectionCard(title: "Remaining Today", count: upcomingToday.count) {
                             ForEach(upcomingToday) { block in
                                 BlockRow(block: block, now: now)
                             }
@@ -126,18 +126,18 @@ struct DailyReportView: View {
             Divider()
             HStack {
                 if !awaiting.isEmpty {
-                    Text("还有 \(awaiting.count) 个时间块未确认，可以稍后在「今日」里继续。")
-                        .font(.caption)
+                    Text("Blocks awaiting review: \(awaiting.count). You can review them later in Today.")
+                        .font(.appCallout)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
                 if isEndOfWeek {
-                    Button("写本周回顾") {
+                    Button("Write Weekly Review") {
                         dismiss()
                         appState.selection = .stats
                     }
                 }
-                Button("完成汇报") { dismiss() }
+                Button("Finish Report") { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
             .padding(16)
@@ -147,8 +147,8 @@ struct DailyReportView: View {
 
     private func stat(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.title3.bold()).monospacedDigit()
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.appTitle3.bold()).monospacedDigit()
+            Text(title).font(.appCallout).foregroundStyle(.secondary)
         }
     }
 }

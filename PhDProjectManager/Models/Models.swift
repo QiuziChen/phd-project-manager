@@ -1,10 +1,11 @@
 import Foundation
 import SwiftData
 
-// MARK: - 项目
+// MARK: - Projects
 
 @Model
 final class Project {
+    var abbreviation: String = ""
     var uid: UUID = UUID()
     var title: String = ""
     var notes: String = ""
@@ -17,7 +18,8 @@ final class Project {
     @Relationship(deleteRule: .cascade, inverse: \Milestone.project)
     var milestones: [Milestone] = []
 
-    init(title: String, colorHex: String, sortIndex: Int) {
+    init(title: String, abbreviation: String = "", colorHex: String, sortIndex: Int) {
+        self.abbreviation = abbreviation.trimmingCharacters(in: .whitespacesAndNewlines)
         self.title = title
         self.colorHex = colorHex
         self.sortIndex = sortIndex
@@ -40,7 +42,7 @@ final class Project {
         return total == 0 ? 0 : Double(completedTaskCount) / Double(total)
     }
 
-    /// 最近的未完成且设了截止日期的里程碑
+    /// The earliest unfinished milestone with a deadline.
     var nextMilestone: Milestone? {
         sortedMilestones
             .filter { $0.deadline != nil && !$0.isFinished }
@@ -48,7 +50,7 @@ final class Project {
     }
 }
 
-// MARK: - 里程碑
+// MARK: - Milestones
 
 @Model
 final class Milestone {
@@ -70,6 +72,18 @@ final class Milestone {
         tasks.sorted { $0.sortIndex < $1.sortIndex }
     }
 
+    /// Place an existing or newly inserted task at a gap in this milestone.
+    func place(_ task: TaskItem, before next: TaskItem? = nil) {
+        guard task != next else { return }
+        var ordered = sortedTasks.filter { $0 != task }
+        let index = next.flatMap { ordered.firstIndex(of: $0) } ?? ordered.endIndex
+        ordered.insert(task, at: index)
+        task.milestone = self
+        for (index, item) in ordered.enumerated() where item.sortIndex != index {
+            item.sortIndex = index
+        }
+    }
+
     var completedTaskCount: Int {
         tasks.filter { $0.isCompleted }.count
     }
@@ -78,17 +92,17 @@ final class Milestone {
         tasks.isEmpty ? 0 : Double(completedTaskCount) / Double(tasks.count)
     }
 
-    /// 有任务且全部完成
+    /// True when a nonempty milestone has no unfinished tasks.
     var isFinished: Bool { !tasks.isEmpty && completedTaskCount == tasks.count }
 }
 
-// MARK: - 子任务
+// MARK: - Tasks
 
 enum TaskState {
-    case unscheduled   // 未排期
-    case scheduled     // 已排期
-    case awaiting      // 有时间块已结束但未确认
-    case completed     // 已完成
+    case unscheduled   // No planned blocks.
+    case scheduled     // Has planned blocks.
+    case awaiting      // An ended block is awaiting review.
+    case completed     // The task is complete.
 }
 
 @Model
@@ -97,9 +111,9 @@ final class TaskItem {
     var title: String = ""
     var notes: String = ""
     var estimatedMinutes: Int = 60
-    /// 用户手动设定的计划完成时间；为空时取原计划时间块（非延长块）的最晚结束时间
+    /// An explicit deadline overrides the latest end of an original block.
     var manualDue: Date?
-    /// 实际完成时间
+    /// Actual completion time.
     var completedAt: Date?
     var createdAt: Date = Date()
     var sortIndex: Int = 0
@@ -118,7 +132,14 @@ final class TaskItem {
 
     var project: Project? { milestone?.project }
 
-    var displayTitle: String { title.isEmpty ? "未命名任务" : title }
+    var displayTitle: String { title.isEmpty ? "Untitled task" : title }
+
+    var scheduleTitle: String {
+        guard let project else { return displayTitle }
+        let abbreviation = project.abbreviation.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefix = abbreviation.isEmpty ? project.title : abbreviation
+        return prefix.isEmpty ? displayTitle : "\(prefix) · \(displayTitle)"
+    }
 
     var pathDescription: String {
         [project?.title, milestone?.title]
@@ -129,18 +150,18 @@ final class TaskItem {
 
     var colorHex: String { project?.colorHex ?? Palette.neutral }
 
-    /// 日历上可见的时间块（不含已取消）
+    /// Calendar blocks in start order, excluding cancellations.
     var visibleBlocks: [TimeBlock] {
         blocks.filter { $0.status != .cancelled }.sorted { $0.start < $1.start }
     }
 
-    /// 计划完成时间
+    /// Planned completion time.
     var plannedDue: Date? {
         if let manualDue { return manualDue }
         return blocks.filter { !$0.isExtension }.map { $0.end }.max()
     }
 
-    /// 原计划已安排的分钟数（不含延长块、不含已取消）
+    /// Minutes allocated to original, uncancelled blocks.
     var plannedMinutes: Int {
         let seconds = blocks
             .filter(\.countsAsPlanned)
@@ -148,14 +169,14 @@ final class TaskItem {
         return Int(seconds / 60)
     }
 
-    /// 拖到日历上时建议的时间块长度
+    /// Suggested duration for a new calendar block.
     var suggestedBlockMinutes: Int {
         let remaining = estimatedMinutes - plannedMinutes
         let raw = remaining >= 15 ? remaining : estimatedMinutes
         return max(15, Int((Double(raw) / 15).rounded()) * 15)
     }
 
-    /// 实际用时 = 所有已确认时间块之和（完成块截止到完成时刻）
+    /// Confirmed time, capped at the completion date for completed blocks.
     var actualDuration: TimeInterval {
         blocks.reduce(0) { $0 + $1.actualDuration }
     }
@@ -167,7 +188,7 @@ final class TaskItem {
         return .unscheduled
     }
 
-    /// 拖延天数：实际完成日 - 计划完成日（按自然日计）；未完成则相对于今天
+    /// Calendar days from the due date to completion or today.
     func delayDays(now: Date = Date()) -> Int? {
         guard let due = plannedDue else { return nil }
         let cal = Calendar.app
@@ -178,13 +199,13 @@ final class TaskItem {
     }
 }
 
-// MARK: - 时间块
+// MARK: - Time blocks
 
 enum BlockStatus: String, Codable {
-    case planned     // 已排期 / 进行中 / 待确认（结束后未响应）
-    case completed   // 在该时间块确认完成
-    case extended    // 该时间块结束时选择了延长（已生成新的时间块）
-    case cancelled   // 任务提前完成后，未开始的时间块
+    case planned     // Scheduled, running, or awaiting a response.
+    case completed   // Completion was confirmed for this block.
+    case extended    // An extension block was created.
+    case cancelled   // Future block cancelled after early completion.
 }
 
 @Model
@@ -193,7 +214,7 @@ final class TimeBlock {
     var start: Date = Date()
     var end: Date = Date()
     var statusRaw: String = BlockStatus.planned.rawValue
-    /// 是否为"延长"产生的时间块
+    /// True for a block created by an extension.
     var isExtension: Bool = false
     var respondedAt: Date?
     var task: TaskItem?
@@ -209,12 +230,14 @@ final class TimeBlock {
         set { statusRaw = newValue.rawValue }
     }
 
+    var displayTitle: String { task?.scheduleTitle ?? "Deleted task" }
+
     var duration: TimeInterval { end.timeIntervalSince(start) }
 
-    /// 是否计入"计划用时"：原计划块（非延长块）且未取消
+    /// Original, uncancelled blocks contribute to planned time.
     var countsAsPlanned: Bool { !isExtension && status != .cancelled }
 
-    /// 计入"实际用时"的时长：已延长的块算全长，完成块截止到任务完成时刻，其余为 0
+    /// Extended blocks count in full. Completed blocks end at task completion.
     var actualDuration: TimeInterval {
         switch status {
         case .cancelled, .planned:
@@ -234,6 +257,11 @@ final class TimeBlock {
         return status == .planned && end <= now
     }
 
+    func overlaps(day: Date, calendar: Calendar = .app) -> Bool {
+        guard let interval = calendar.dateInterval(of: .day, for: day) else { return false }
+        return start < interval.end && end > interval.start
+    }
+
     func isRunning(at now: Date = Date()) -> Bool {
         status == .planned && start <= now && now < end
     }
@@ -243,15 +271,15 @@ final class TimeBlock {
     }
 }
 
-// MARK: - 回顾笔记
+// MARK: - Review notes
 
-/// 每周 / 每月一条的回顾笔记
+/// One note per week or month.
 @Model
 final class ReviewNote {
     var uid: UUID = UUID()
-    /// StatsPeriod 的 rawValue
+    /// The raw StatsPeriod value.
     var periodRaw: String = "week"
-    /// 所属周期的开始时间
+    /// Start of the reporting period.
     var periodStart: Date = Date()
     var text: String = ""
     var createdAt: Date = Date()

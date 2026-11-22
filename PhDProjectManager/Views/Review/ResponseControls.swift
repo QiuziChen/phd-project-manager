@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// 时间块的"完成 / 延长"操作区，用于确认面板、今日视图、每日汇报和日历弹出面板
+/// Completion and extension actions shared across the app.
 struct ResponseControls: View {
     let block: TimeBlock
     var onDone: () -> Void = {}
@@ -19,37 +19,37 @@ struct ResponseControls: View {
                     Scheduler.complete(task, respondingTo: block, in: context)
                     finish()
                 } label: {
-                    Label("完成", systemImage: "checkmark")
+                    Label("Complete", systemImage: "checkmark")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.green)
 
                 Menu {
-                    Button("延长 30 分钟") { extend(.minutes(30)) }
-                    Button("延长 1 小时") { extend(.minutes(60)) }
-                    Button("延长 2 小时") { extend(.minutes(120)) }
-                    Button("明天同一时段继续") { extend(.tomorrowSameTime) }
+                    Button("Extend by 30 Minutes") { extend(.minutes(30)) }
+                    Button("Extend by 1 Hour") { extend(.minutes(60)) }
+                    Button("Extend by 2 Hours") { extend(.minutes(120)) }
+                    Button("Continue Tomorrow at the Same Time") { extend(.tomorrowSameTime) }
                     Divider()
-                    Button("自定义时间…") {
+                    Button("Custom Time…") {
                         customStart = max(block.end, Date().roundedUp(toMinutes: 15))
                         customMinutes = max(15, Int(block.duration / 60))
                         showCustom = true
                     }
                 } label: {
-                    Label("延长", systemImage: "clock.arrow.circlepath")
+                    Label("Extend", systemImage: "clock.arrow.circlepath")
                 }
                 .fixedSize()
             }
 
             if showCustom {
                 VStack(alignment: .leading, spacing: 8) {
-                    DatePicker("新时间块开始", selection: $customStart)
+                    DatePicker("Start time", selection: $customStart)
                     HStack {
-                        Text("时长")
+                        Text("Duration")
                         DurationStepper(minutes: $customMinutes)
                         Spacer()
-                        Button("取消") { showCustom = false }
-                        Button("添加时间块") {
+                        Button("Cancel") { showCustom = false }
+                        Button("Add Time Block") {
                             extend(.custom(start: customStart, minutes: customMinutes))
                         }
                         .buttonStyle(.borderedProminent)
@@ -73,40 +73,40 @@ struct ResponseControls: View {
     }
 }
 
-/// 点击通知后弹出的确认面板
+/// Review sheet for notification responses.
 struct ConfirmBlockSheet: View {
     let block: TimeBlock
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(block.isAwaiting() ? "时间块已结束" : "时间块")
-                .font(.caption)
+            Text(block.isAwaiting() ? "Time Block Ended" : "Time Blocks")
+                .font(.appCallout)
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 4) {
-                Text(block.task?.displayTitle ?? "（已删除任务）")
-                    .font(.title3.bold())
+                Text(block.displayTitle)
+                    .font(.appTitle3.bold())
                 if let path = block.task?.pathDescription, !path.isEmpty {
                     Text(path).foregroundStyle(.secondary)
                 }
                 Text(Fmt.day(block.start) + " " + Fmt.range(block.start, block.end))
-                    .font(.callout)
+                    .font(.appCallout)
             }
 
             if block.isEditable {
-                Text("完成了吗？完成即视为按时；没完成可以延长，会在日历上新增一个时间块。")
-                    .font(.callout)
+                Text("Mark the task complete or extend it with a new time block.")
+                    .font(.appCallout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 ResponseControls(block: block) { dismiss() }
             } else {
-                Text("这个时间块已经处理过了。")
+                Text("You have already reviewed this time block.")
                     .foregroundStyle(.secondary)
             }
 
             HStack {
                 Spacer()
-                Button("稍后确认") { dismiss() }
+                Button("Review Later") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
         }
@@ -115,7 +115,7 @@ struct ConfirmBlockSheet: View {
     }
 }
 
-/// 时间块列表行
+/// A row representing a time block.
 struct BlockRow: View {
     let block: TimeBlock
     let now: Date
@@ -124,20 +124,20 @@ struct BlockRow: View {
     var body: some View {
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 2)
-                .fill(Color(hex: block.colorHex))
+                .fill(Palette.color(block.colorHex))
                 .frame(width: 4, height: 34)
             VStack(alignment: .leading, spacing: 2) {
-                Text(block.task?.displayTitle ?? "（已删除任务）")
+                Text(block.displayTitle)
                     .fontWeight(.medium)
                     .strikethrough(block.status == .completed)
                 if let path = block.task?.pathDescription, !path.isEmpty {
-                    Text(path).font(.caption).foregroundStyle(.secondary)
+                    Text(path).font(.appCallout).foregroundStyle(.secondary)
                 }
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 Text((showDay ? Fmt.day(block.start) + " " : "") + Fmt.range(block.start, block.end))
-                    .font(.callout)
+                    .font(.appCallout)
                     .monospacedDigit()
                 BlockStatusLabel(block: block, now: now)
             }

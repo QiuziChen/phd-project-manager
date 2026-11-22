@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 import Charts
 
-/// 统计与回顾：按周 / 月查看完成率、用时、估时准确度，并回顾拖延与即将到期的任务
+/// Weekly and monthly statistics, estimates, and deadlines.
 struct StatsView: View {
     @Environment(AppState.self) private var appState
 
@@ -14,7 +14,7 @@ struct StatsView: View {
     @State private var selectedDate: Date?
     @State private var showDailyTable = false
 
-    /// 为 false 时不包 ScrollView（ImageRenderer 无法渲染滚动视图，供截图测试使用）
+    /// Disable scrolling for ImageRenderer snapshots.
     var scrolls = true
 
     private let cal = Calendar.app
@@ -40,7 +40,8 @@ struct StatsView: View {
                 content
             }
         }
-        .navigationTitle("统计")
+        .navigationTitle("Statistics")
+        .toolbar { periodToolbar }
     }
 
     private var content: some View {
@@ -67,29 +68,46 @@ struct StatsView: View {
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: - 头部
+    // MARK: - Header
 
     private var header: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(period == .week ? "每周回顾" : "每月回顾")
-                    .font(.largeTitle.bold())
+                Text(period == .week ? "Weekly Review" : "Monthly Review")
+                    .font(.appLargeTitle.bold())
                 Text(rangeTitle)
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Picker("周期", selection: $period) {
-                ForEach(StatsPeriod.allCases) { Text($0.title).tag($0) }
+        }
+    }
+
+    /// Lives in the window toolbar, like Calendar's week controls, so every page keeps the same
+    /// title bar height (an empty toolbar collapses it and shifts the window buttons).
+    @ToolbarContentBuilder
+    private var periodToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button { anchor = period.shift(anchor, by: -1) } label: {
+                Label("Previous \(period.title)", systemImage: "chevron.left")
+            }
+            .keyboardShortcut(.leftArrow, modifiers: .command)
+            .help("Previous \(period.title) (⌘←)")
+            Button(period == .week ? "This Week" : "This Month") { anchor = Date() }
+                .keyboardShortcut("t", modifiers: .command)
+                .disabled(isCurrentPeriod)
+            Button { anchor = period.shift(anchor, by: 1) } label: {
+                Label("Next \(period.title)", systemImage: "chevron.right")
+            }
+            .keyboardShortcut(.rightArrow, modifiers: .command)
+            .help("Next \(period.title) (⌘→)")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Picker("Period", selection: $period) {
+                ForEach(StatsPeriod.allCases) { Text($0.title.capitalized).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
-            Button { anchor = period.shift(anchor, by: -1) } label: { Image(systemName: "chevron.left") }
-                .help("上一\(period.title)")
-            Button(period == .week ? "本周" : "本月") { anchor = Date() }
-                .disabled(isCurrentPeriod)
-            Button { anchor = period.shift(anchor, by: 1) } label: { Image(systemName: "chevron.right") }
-                .help("下一\(period.title)")
         }
     }
 
@@ -98,37 +116,37 @@ struct StatsView: View {
         return "\(Fmt.monthDay(interval.start)) – \(Fmt.monthDay(last))"
     }
 
-    // MARK: - 指标
+    // MARK: - Metrics
 
     private func kpiRow(_ s: PeriodStats) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
-            StatTile(title: "完成任务", value: "\(s.completed.count)",
-                     detail: s.completed.isEmpty ? "本期还没有完成的任务" : nil)
-            StatTile(title: "按时完成率",
+            StatTile(title: "Tasks completed", value: "\(s.completed.count)",
+                     detail: s.completed.isEmpty ? "No tasks completed this period" : nil)
+            StatTile(title: "On-time rate",
                      value: s.onTimeRate.map { percent($0) } ?? "—",
-                     detail: s.ratedCount == 0 ? "无可评估任务" : "\(s.onTimeCount)/\(s.ratedCount) 按时")
-            StatTile(title: "实际用时", value: Fmt.duration(s.actualTime),
-                     detail: "计划 \(Fmt.duration(s.plannedTime))")
-            StatTile(title: "延长次数", value: "\(s.extensionCount)",
-                     detail: s.averageDelayDays.map { String(format: "拖延任务平均 %.1f 天", $0) } ?? "没有拖延完成的任务")
+                     detail: s.ratedCount == 0 ? "No tasks with a planned due date" : "\(s.onTimeCount)/\(s.ratedCount) on time")
+            StatTile(title: "Actual time", value: Fmt.duration(s.actualTime),
+                     detail: "Planned: \(Fmt.duration(s.plannedTime))")
+            StatTile(title: "Extensions", value: "\(s.extensionCount)",
+                     detail: s.averageDelayDays.map { String(format: "Late tasks averaged %.1f days overdue", $0) } ?? "No tasks completed late")
         }
     }
 
-    // MARK: - 每日用时
+    // MARK: - Daily hours
 
     private func dailyCard(_ s: PeriodStats) -> some View {
-        SectionCard(title: "每日用时") {
+        SectionCard(title: "Daily Hours") {
             if s.plannedTime == 0 && s.actualTime == 0 {
-                Text("这段时间没有时间块。")
+                Text("No time blocks in this period.")
                     .foregroundStyle(.secondary)
             } else {
                 dailyChart(s)
                     .frame(height: 220)
-                DisclosureGroup("查看数据", isExpanded: $showDailyTable) {
+                DisclosureGroup("View Data", isExpanded: $showDailyTable) {
                     dailyTable(s)
                         .padding(.top, 6)
                 }
-                .font(.callout)
+                .font(.appCallout)
             }
         }
     }
@@ -137,7 +155,7 @@ struct StatsView: View {
         let selected = selectedDate.flatMap { s.day(containing: $0) }
         return Chart {
             if let selected {
-                RectangleMark(x: .value("日期", selected.day, unit: .day))
+                RectangleMark(x: .value("Date", selected.day, unit: .day))
                     .foregroundStyle(Color.primary.opacity(0.06))
                     .annotation(position: .top, spacing: 4,
                                 overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
@@ -145,17 +163,17 @@ struct StatsView: View {
                     }
             }
             ForEach(s.days) { d in
-                BarMark(x: .value("日期", d.day, unit: .day), y: .value("小时", d.planned / 3600))
-                    .foregroundStyle(by: .value("类型", "计划"))
-                    .position(by: .value("类型", "计划"))
+                BarMark(x: .value("Date", d.day, unit: .day), y: .value("Hours", d.planned / 3600))
+                    .foregroundStyle(by: .value("Type", "Planned"))
+                    .position(by: .value("Type", "Planned"))
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3))
-                BarMark(x: .value("日期", d.day, unit: .day), y: .value("小时", d.actual / 3600))
-                    .foregroundStyle(by: .value("类型", "实际"))
-                    .position(by: .value("类型", "实际"))
+                BarMark(x: .value("Date", d.day, unit: .day), y: .value("Hours", d.actual / 3600))
+                    .foregroundStyle(by: .value("Type", "Actual"))
+                    .position(by: .value("Type", "Actual"))
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3))
             }
         }
-        .chartForegroundStyleScale(["计划": ChartPalette.planned, "实际": ChartPalette.actual])
+        .chartForegroundStyleScale(["Planned": ChartPalette.planned, "Actual": ChartPalette.actual])
         .chartLegend(position: .top, alignment: .leading, spacing: 10)
         .chartXSelection(value: $selectedDate)
         .chartXAxis {
@@ -172,7 +190,7 @@ struct StatsView: View {
             AxisMarks(position: .leading) { value in
                 AxisGridLine().foregroundStyle(Color.secondary.opacity(0.18))
                 AxisValueLabel {
-                    if let h = value.as(Double.self) { Text("\(h, specifier: "%g") 小时") }
+                    if let h = value.as(Double.self) { Text("\(h, specifier: "%g") hr") }
                 }
             }
         }
@@ -181,11 +199,11 @@ struct StatsView: View {
     private func dailyTable(_ s: PeriodStats) -> some View {
         Grid(alignment: .trailing, horizontalSpacing: 24, verticalSpacing: 4) {
             GridRow {
-                Text("日期").gridColumnAlignment(.leading)
-                Text("计划")
-                Text("实际")
+                Text("Date").gridColumnAlignment(.leading)
+                Text("Planned")
+                Text("Actual")
             }
-            .font(.caption.weight(.semibold))
+            .font(.appCallout.weight(.semibold))
             .foregroundStyle(.secondary)
             ForEach(s.days.filter { $0.planned > 0 || $0.actual > 0 }) { d in
                 GridRow {
@@ -193,34 +211,34 @@ struct StatsView: View {
                     Text(Fmt.duration(d.planned))
                     Text(Fmt.duration(d.actual))
                 }
-                .font(.callout.monospacedDigit())
+                .font(.appCallout.monospacedDigit())
             }
         }
     }
 
-    // MARK: - 各项目
+    // MARK: - Projects
 
     private func projectCard(_ s: PeriodStats) -> some View {
-        SectionCard(title: "各项目实际用时") {
+        SectionCard(title: "Actual Time by Project") {
             let rows = s.byProject.filter { $0.actual > 0 }
             if rows.isEmpty {
-                Text("暂无已确认的用时。").foregroundStyle(.secondary)
+                Text("No confirmed time yet.").foregroundStyle(.secondary)
             } else {
-                // 项目名放在条形上方，数值直接标在条形末端，不需要坐标轴
+                // Label each bar directly with its project and value.
                 Chart(rows) { p in
-                    BarMark(x: .value("小时", p.actual / 3600),
-                            y: .value("项目", p.id.uuidString),
+                    BarMark(x: .value("Hours", p.actual / 3600),
+                            y: .value("Projects", p.id.uuidString),
                             height: .fixed(10))
-                        .foregroundStyle(Color(hex: p.colorHex))
+                        .foregroundStyle(Palette.color(p.colorHex))
                         .clipShape(UnevenRoundedRectangle(bottomTrailingRadius: 3, topTrailingRadius: 3))
                         .annotation(position: .top, alignment: .leading, spacing: 4) {
-                            Text(p.title.isEmpty ? "未命名项目" : p.title)
-                                .font(.callout)
+                            Text(p.title.isEmpty ? "Untitled project" : p.title)
+                                .font(.appCallout)
                                 .foregroundStyle(.primary)
                         }
                         .annotation(position: .trailing, spacing: 6) {
-                            Text("\(Fmt.duration(p.actual)) · 完成 \(p.completedCount)")
-                                .font(.caption)
+                            Text("\(Fmt.duration(p.actual)) · Completed: \(p.completedCount)")
+                                .font(.appCallout)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
@@ -234,24 +252,24 @@ struct StatsView: View {
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: - 估时准确度
+    // MARK: - Estimate accuracy
 
     private func estimateCard(_ s: PeriodStats) -> some View {
-        SectionCard(title: "估时准确度") {
+        SectionCard(title: "Estimate Accuracy") {
             if s.estimates.isEmpty {
-                Text("本期完成的任务还没有实际用时记录。").foregroundStyle(.secondary)
+                Text("No actual time recorded for completed tasks this period.").foregroundStyle(.secondary)
             } else {
                 if let bias = s.estimateBias {
-                    Text(bias >= 0 ? "总体比预计多用 \(percent(bias))" : "总体比预计少用 \(percent(-bias))")
-                        .font(.callout)
+                    Text(bias >= 0 ? "\(percent(bias)) over estimate overall" : "\(percent(-bias)) under estimate overall")
+                        .font(.appCallout)
                         .foregroundStyle(.secondary)
                 }
                 ForEach(s.estimates.prefix(6)) { row in
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(row.task.displayTitle).lineLimit(1)
-                            Text("预计 \(Fmt.duration(row.estimated)) · 实际 \(Fmt.duration(row.actual))")
-                                .font(.caption)
+                            Text("Estimated \(Fmt.duration(row.estimated)) · Actual \(Fmt.duration(row.actual))")
+                                .font(.appCallout)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
@@ -260,26 +278,26 @@ struct StatsView: View {
                     }
                 }
                 if s.estimates.count > 6 {
-                    Text("还有 \(s.estimates.count - 6) 个任务").font(.caption).foregroundStyle(.secondary)
+                    Text("\(s.estimates.count - 6) more tasks").font(.appCallout).foregroundStyle(.secondary)
                 }
             }
         }
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: - 回顾
+    // MARK: - Review
 
     private func reviewCard(_ s: PeriodStats) -> some View {
-        SectionCard(title: "回顾") {
-            ReviewList(title: "本期拖延完成", empty: "没有拖延完成的任务 🎉", tasks: s.lateCompleted) { task in
-                Text("拖延 \(task.delayDays() ?? 0) 天").foregroundStyle(.orange)
+        SectionCard(title: "Review") {
+            ReviewList(title: "Completed Late", empty: "No tasks completed late", tasks: s.lateCompleted) { task in
+                Text("\(task.delayDays() ?? 0) days late").foregroundStyle(.orange)
             }
             Divider()
-            ReviewList(title: "目前逾期未完成", empty: "没有逾期任务", tasks: s.overdueOpen) { task in
-                Text("计划 \(task.plannedDue.map(Fmt.dayTime) ?? "—")").foregroundStyle(.orange)
+            ReviewList(title: "Overdue Tasks", empty: "No overdue tasks", tasks: s.overdueOpen) { task in
+                Text("Planned: \(task.plannedDue.map(Fmt.dayTime) ?? "—")").foregroundStyle(.orange)
             }
             Divider()
-            ReviewList(title: "下\(period.title)到期", empty: "下\(period.title)没有到期的任务", tasks: s.upcoming) { task in
+            ReviewList(title: "Due next \(period.title)", empty: "No tasks due next \(period.title)", tasks: s.upcoming) { task in
                 Text(task.plannedDue.map(Fmt.dayTime) ?? "—").foregroundStyle(.secondary)
             }
         }
@@ -290,7 +308,7 @@ struct StatsView: View {
     }
 }
 
-// MARK: - 组件
+// MARK: - Components
 
 private struct StatTile: View {
     let title: String
@@ -299,9 +317,9 @@ private struct StatTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.callout).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 26, weight: .semibold)).monospacedDigit()
-            Text(detail ?? " ").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(title).font(.appCallout).foregroundStyle(.secondary)
+            Text(value).font(.app(size: 26, weight: .semibold)).monospacedDigit()
+            Text(detail ?? " ").font(.appCallout).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -314,9 +332,9 @@ private struct DayTooltip: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(Fmt.day(day.day)).font(.caption.weight(.semibold))
-            row("计划", day.planned, ChartPalette.planned)
-            row("实际", day.actual, ChartPalette.actual)
+            Text(Fmt.day(day.day)).font(.appCallout.weight(.semibold))
+            row("Planned", day.planned, ChartPalette.planned)
+            row("Actual", day.actual, ChartPalette.actual)
         }
         .padding(8)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
@@ -330,7 +348,7 @@ private struct DayTooltip: View {
             Spacer(minLength: 12)
             Text(Fmt.duration(t)).monospacedDigit()
         }
-        .font(.caption)
+        .font(.appCallout)
     }
 }
 
@@ -340,12 +358,12 @@ private struct DeviationLabel: View {
     var body: some View {
         let pct = Int((deviation * 100).rounded())
         let (text, icon, color): (String, String, Color) = {
-            if abs(pct) <= 10 { return ("准确", "checkmark", .green) }
-            if pct > 0 { return ("超出 \(pct)%", "arrow.up", .orange) }
-            return ("少用 \(-pct)%", "arrow.down", .secondary)
+            if abs(pct) <= 10 { return ("On estimate", "checkmark", .green) }
+            if pct > 0 { return ("\(pct)% over", "arrow.up", .orange) }
+            return ("\(-pct)% under", "arrow.down", .secondary)
         }()
         Label(text, systemImage: icon)
-            .font(.caption.weight(.medium))
+            .font(.appCallout.weight(.medium))
             .foregroundStyle(color)
             .labelStyle(.titleAndIcon)
     }
@@ -360,25 +378,25 @@ private struct ReviewList<Trailing: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(tasks.isEmpty ? title : "\(title) · \(tasks.count)")
-                .font(.subheadline.weight(.semibold))
+                .font(.appSubheadline.weight(.semibold))
             if tasks.isEmpty {
-                Text(empty).font(.callout).foregroundStyle(.secondary)
+                Text(empty).font(.appCallout).foregroundStyle(.secondary)
             } else {
                 ForEach(tasks.prefix(8)) { task in
                     HStack(spacing: 10) {
                         RoundedRectangle(cornerRadius: 2)
-                            .fill(Color(hex: task.colorHex))
+                            .fill(Palette.color(task.colorHex))
                             .frame(width: 4, height: 28)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(task.displayTitle).lineLimit(1)
-                            Text(task.pathDescription).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(task.pathDescription).font(.appCallout).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer()
-                        trailing(task).font(.callout)
+                        trailing(task).font(.appCallout)
                     }
                 }
                 if tasks.count > 8 {
-                    Text("还有 \(tasks.count - 8) 个").font(.caption).foregroundStyle(.secondary)
+                    Text("\(tasks.count - 8) more").font(.appCallout).foregroundStyle(.secondary)
                 }
             }
         }

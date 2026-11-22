@@ -8,13 +8,18 @@ struct SettingsView: View {
     @AppStorage(Keys.reportMinute) private var minute = 0
     @State private var authorization: UNAuthorizationStatus = .notDetermined
 
+    @AppStorage(Keys.appAppearance) private var appAppearance = AppAppearance.dark.rawValue
+    @AppStorage(Keys.textSize) private var textSize = TextSize.large.rawValue
+    @AppStorage(Keys.calendarStartHour) private var calendarStart = 10
+    @AppStorage(Keys.calendarEndHour) private var calendarEnd = 20
     @AppStorage(Keys.panelEnabled) private var panelEnabled = true
     @AppStorage(Keys.panelShowToday) private var panelShowToday = true
     @AppStorage(Keys.panelShowWeek) private var panelShowWeek = true
     @AppStorage(Keys.panelShowProjects) private var panelShowProjects = true
+    @AppStorage(Keys.widgetAppearance) private var widgetAppearance = WidgetAppearance.system.rawValue
     @AppStorage(Keys.panelLayer) private var panelLayer = PanelLayer.aboveIcons.rawValue
     @AppStorage(Keys.panelOpacity) private var panelOpacity = 0.85
-    @AppStorage(Keys.panelWidth) private var panelWidth = 340.0
+    @AppStorage(Keys.smallWidgetSize) private var unit = Double(DesktopWidget.defaultUnit)
 
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var launchError: String?
@@ -34,83 +39,130 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section("提醒") {
-                DatePicker("每日汇报时间", selection: reportTime, displayedComponents: .hourAndMinute)
-                LabeledContent("通知权限") {
-                    switch authorization {
-                    case .authorized, .provisional:
-                        Text("已开启").foregroundStyle(.green)
-                    case .denied:
-                        Button("已关闭，去系统设置开启") {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
-                                NSWorkspace.shared.open(url)
-                            }
+        TabView {
+            Tab("General", systemImage: "gearshape") {
+                Form {
+                    Section("Appearance") {
+                        Picker("Appearance", selection: $appAppearance) {
+                            ForEach(AppAppearance.allCases) { Text($0.title).tag($0.rawValue) }
                         }
-                    default:
-                        Text("未设置").foregroundStyle(.secondary)
+                        .pickerStyle(.segmented)
+                        Picker("Text size", selection: $textSize) {
+                            ForEach(TextSize.allCases) { Text($0.title).tag($0.rawValue) }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    Section("Calendar") {
+                        Picker("Opens at", selection: $calendarStart) {
+                            ForEach(0..<23, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
+                        }
+                        Picker("Shows until", selection: $calendarEnd) {
+                            ForEach((calendarStart + 1)...24, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
+                        }
+                        Text("The calendar opens scrolled to this range; scroll or zoom (⌘− / ⌘=) to see more.")
+                            .font(.appCallout)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Section("Startup") {
+                        Toggle("Launch at login", isOn: Binding(
+                            get: { launchAtLogin },
+                            set: { setLaunchAtLogin($0) }
+                        ))
+                        if let launchError {
+                            Text(launchError).font(.appCallout).foregroundStyle(.red)
+                        }
+                        Text("Widgets and reminders stay active when you close the main window.")
+                            .font(.appCallout)
+                            .foregroundStyle(.secondary)
                     }
                 }
-                Text("每个时间块结束时会提醒你确认完成情况；通知上可以直接选择「完成」或「延长」。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .formStyle(.grouped)
             }
-
-            Section("桌面面板") {
-                Toggle("在桌面上显示面板（⇧⌘D）", isOn: $panelEnabled)
-                Group {
-                    LabeledContent("显示内容") {
-                        HStack(spacing: 12) {
-                            Toggle("今日", isOn: $panelShowToday)
-                            Toggle("本周", isOn: $panelShowWeek)
-                            Toggle("项目", isOn: $panelShowProjects)
+            Tab("Reminders", systemImage: "bell.badge") {
+                Form {
+                    Section("Reminders") {
+                        DatePicker("Daily report time", selection: reportTime, displayedComponents: .hourAndMinute)
+                        LabeledContent("Notification permission") {
+                            switch authorization {
+                            case .authorized, .provisional:
+                                Text("Enabled").foregroundStyle(.green)
+                            case .denied:
+                                Button("Open System Settings to Enable") {
+                                    if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                                        NSWorkspace.shared.open(url)
+                                    }
+                                }
+                            default:
+                                Text("Not requested").foregroundStyle(.secondary)
+                            }
                         }
-                        .toggleStyle(.checkbox)
+                        Text("When a block ends, you can complete or extend the task from its notification.")
+                            .font(.appCallout)
+                            .foregroundStyle(.secondary)
                     }
-                    LabeledContent("位置") {
-                        HStack(spacing: 8) {
-                            Text(panelLayer == PanelLayer.aboveIcons.rawValue ? "直接拖动面板移动" : "切换到桌面层后可拖动")
-                                .foregroundStyle(.secondary)
-                            Menu("贴靠到") {
-                                ForEach(PanelCorner.allCases) { corner in
-                                    Button(corner.title) { DesktopPanelController.shared.snap(to: corner) }
+
+                }
+                .formStyle(.grouped)
+            }
+            Tab("Desktop Widgets", systemImage: "rectangle.3.group") {
+                Form {
+                    Section("Desktop Widgets") {
+                        Toggle("Show desktop widgets (⇧⌘D)", isOn: $panelEnabled)
+                        Group {
+                            LabeledContent("Visible widgets") {
+                                HStack(spacing: 12) {
+                                    Toggle("Today", isOn: $panelShowToday)
+                                    Toggle("Week", isOn: $panelShowWeek)
+                                    Toggle("Projects", isOn: $panelShowProjects)
+                                }
+                                .toggleStyle(.checkbox)
+                            }
+                            LabeledContent("Position") {
+                                HStack(spacing: 8) {
+                                    Text(panelLayer == PanelLayer.aboveIcons.rawValue ? "Drag a widget to move it" : "Select Desktop to enable dragging")
+                                        .foregroundStyle(.secondary)
+                                    Menu("Reset Layout") {
+                                        ForEach(PanelCorner.allCases) { corner in
+                                            Button(corner.title) { DesktopPanelController.align(at: corner) }
+                                        }
+                                    }
+                                    .fixedSize()
                                 }
                             }
-                            .fixedSize()
+                            Picker("Layer", selection: $panelLayer) {
+                                ForEach(PanelLayer.allCases) { Text($0.title).tag($0.rawValue) }
+                            }
+                            LabeledContent("Small widget unit") {
+                                Stepper("\(Int(unit)) pt", value: $unit, in: 120...200, step: 1)
+                            }
+                            Picker("Appearance", selection: $widgetAppearance) {
+                                ForEach(WidgetAppearance.allCases) { Text($0.title).tag($0.rawValue) }
+                            }
+                            LabeledContent("Background opacity") {
+                                HStack {
+                                    Slider(value: $panelOpacity, in: 0...1)
+                                    Text("\(Int((panelOpacity * 100).rounded()))%")
+                                        .monospacedDigit()
+                                        .frame(width: 40, alignment: .trailing)
+                                }
+                            }
+                            Text("Widgets sit below ordinary windows, like system widgets. Drag one anywhere: it snaps to the widget grid and next to other widgets. Click a widget to open the app. Raise the opacity for easier reading over busy wallpapers. Wallpaper mode passes clicks through to the desktop.")
+                                .font(.appCallout)
+                                .foregroundStyle(.secondary)
                         }
+                        .disabled(!panelEnabled)
                     }
-                    Picker("层级", selection: $panelLayer) {
-                        ForEach(PanelLayer.allCases) { Text($0.title).tag($0.rawValue) }
-                    }
-                    LabeledContent("宽度") {
-                        Slider(value: $panelWidth, in: 280...480, step: 20)
-                    }
-                    LabeledContent("背景不透明度") {
-                        Slider(value: $panelOpacity, in: 0.3...1)
-                    }
-                    Text("桌面层和系统小组件一样：在普通窗口之下，可以拖到任意位置（包括其他显示器），点击时间块可直接确认完成或延长，右键有更多选项。壁纸层在桌面图标之下，点击会穿透到桌面。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .disabled(!panelEnabled)
-            }
 
-            Section("通用") {
-                Toggle("登录时自动启动", isOn: Binding(
-                    get: { launchAtLogin },
-                    set: { setLaunchAtLogin($0) }
-                ))
-                if let launchError {
-                    Text(launchError).font(.caption).foregroundStyle(.red)
                 }
-                Text("桌面面板和提醒都需要 App 在后台运行；关闭主窗口不会退出。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .formStyle(.grouped)
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 480)
-        .padding(.vertical, 8)
+        .font(.appBody)
+        .id(textSize)
+        .frame(width: 560)
+        .frame(minHeight: 460)
         .task {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             authorization = settings.authorizationStatus
@@ -126,7 +178,7 @@ struct SettingsView: View {
             }
             launchError = nil
         } catch {
-            launchError = "设置失败：\(error.localizedDescription)"
+            launchError = "Could not update settings: \(error.localizedDescription)"
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }

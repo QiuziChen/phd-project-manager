@@ -2,7 +2,7 @@ import AppKit
 import SwiftData
 import UserNotifications
 
-/// 负责：时间块结束提醒、每日汇报提醒、通知按钮响应、Dock 待确认角标
+/// Schedules reminders and handles notification actions.
 @MainActor
 final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationService()
@@ -33,7 +33,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         configured = true
         center.delegate = self
         registerCategories()
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
 
         NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: .main) { _ in
             Task { @MainActor in NotificationService.shared.scheduleResync() }
@@ -46,23 +46,23 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func registerCategories() {
-        let complete = UNNotificationAction(identifier: Action.complete, title: "✓ 完成", options: [])
-        let ext30 = UNNotificationAction(identifier: Action.extend30, title: "延长 30 分钟", options: [])
-        let ext60 = UNNotificationAction(identifier: Action.extend60, title: "延长 1 小时", options: [])
-        let tomorrow = UNNotificationAction(identifier: Action.extendTomorrow, title: "明天同一时段继续", options: [])
-        let custom = UNNotificationAction(identifier: Action.extendCustom, title: "自定义延长…", options: [.foreground])
+        let complete = UNNotificationAction(identifier: Action.complete, title: "Mark Complete", options: [])
+        let ext30 = UNNotificationAction(identifier: Action.extend30, title: "Extend by 30 Minutes", options: [])
+        let ext60 = UNNotificationAction(identifier: Action.extend60, title: "Extend by 1 Hour", options: [])
+        let tomorrow = UNNotificationAction(identifier: Action.extendTomorrow, title: "Continue Tomorrow at the Same Time", options: [])
+        let custom = UNNotificationAction(identifier: Action.extendCustom, title: "Custom Extension…", options: [.foreground])
         let blockEnd = UNNotificationCategory(
             identifier: Category.blockEnd,
             actions: [complete, ext30, ext60, tomorrow, custom],
             intentIdentifiers: [],
             options: []
         )
-        let open = UNNotificationAction(identifier: Action.openReport, title: "开始汇报", options: [.foreground])
+        let open = UNNotificationAction(identifier: Action.openReport, title: "Open Daily Report", options: [.foreground])
         let daily = UNNotificationCategory(identifier: Category.daily, actions: [open], intentIdentifiers: [], options: [])
         center.setNotificationCategories([blockEnd, daily])
     }
 
-    // MARK: - 调度
+    // MARK: - Scheduling
 
     func scheduleResync() {
         resyncTask?.cancel()
@@ -73,7 +73,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// 重新登记所有未来时间块的结束提醒（macOS 每个 App 最多 64 条待发通知，这里只登记最近的 50 条）
+    /// Reserve notification slots by scheduling only the next 50 block reminders.
     func resync() {
         let now = Date()
         let planned = BlockStatus.planned.rawValue
@@ -90,9 +90,9 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         for block in blocks {
             guard let task = block.task, !task.isCompleted else { continue }
             let content = UNMutableNotificationContent()
-            content.title = "时间到：\(task.displayTitle)"
+            content.title = "Time is up: \(block.displayTitle)"
             let path = task.pathDescription
-            content.body = (path.isEmpty ? "" : "\(path)\n") + "\(Fmt.range(block.start, block.end)) · 完成了吗？"
+            content.body = (path.isEmpty ? "" : "\(path)\n") + "\(Fmt.range(block.start, block.end)) · Did you finish?"
             content.sound = .default
             content.categoryIdentifier = Category.blockEnd
             content.userInfo = ["blockID": block.uid.uuidString]
@@ -112,8 +112,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         comps.minute = defaults.integer(forKey: Keys.reportMinute)
 
         let content = UNMutableNotificationContent()
-        content.title = "每日汇报"
-        content.body = "花一分钟确认今天的任务完成情况吧"
+        content.title = "Daily Report"
+        content.body = "Review today's tasks and confirm your progress."
         content.sound = .default
         content.categoryIdentifier = Category.daily
 
@@ -133,13 +133,13 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         center.removeDeliveredNotifications(withIdentifiers: task.blocks.map { identifier(for: $0) })
     }
 
-    // MARK: - 定时刷新
+    // MARK: - Periodic refresh
 
     func tick() {
         let now = Date()
         AppState.shared.now = now
         let count = awaitingBlocks(now: now).count
-        NSApp?.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
+        AppState.shared.awaitingCount = count
     }
 
     func awaitingBlocks(now: Date = Date()) -> [TimeBlock] {
@@ -152,7 +152,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         return blocks.filter { $0.isAwaiting(at: now) }
     }
 
-    // MARK: - 通知响应
+    // MARK: - Notification responses
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
@@ -188,7 +188,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             state.bringToFront()
             return
         }
-        // 已在应用内处理过的时间块，只打开应用
+        // Open the app if the block was already reviewed.
         guard block.status == .planned, let task = block.task, !task.isCompleted else {
             state.bringToFront()
             return
@@ -204,7 +204,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         case Action.extendTomorrow:
             Scheduler.extend(block, preset: .tomorrowSameTime, in: context)
         default:
-            // 点击通知本身或"自定义延长"：打开确认面板
+            // Open the review sheet for a notification click or custom extension.
             state.selection = .today
             state.confirmingBlock = block
             state.bringToFront()

@@ -18,7 +18,7 @@ struct TodayView: View {
     }
 
     private var todayBlocks: [TimeBlock] {
-        blocks.filter { cal.isDate($0.start, inSameDayAs: now) }
+        blocks.filter { $0.overlaps(day: now) }
     }
 
     private var completedToday: [TaskItem] {
@@ -38,7 +38,7 @@ struct TodayView: View {
                 header
 
                 if !awaiting.isEmpty {
-                    SectionCard(title: "待确认", count: awaiting.count, tint: .orange) {
+                    SectionCard(title: "Awaiting review", count: awaiting.count, tint: .orange) {
                         ForEach(awaiting) { block in
                             VStack(alignment: .leading, spacing: 8) {
                                 BlockRow(block: block, now: now, showDay: !cal.isDate(block.start, inSameDayAs: now))
@@ -49,38 +49,35 @@ struct TodayView: View {
                     }
                 }
 
-                SectionCard(title: "今日安排", count: todayBlocks.count) {
+                SectionCard(title: "Today's Schedule", count: todayBlocks.count) {
                     if todayBlocks.isEmpty {
-                        Text("今天还没有安排。到「日历」里把任务拖到时间轴上吧。")
+                        Text("Nothing scheduled today. Drag a task onto the calendar to schedule it.")
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(todayBlocks) { block in
-                            HStack(spacing: 10) {
-                                if let task = block.task {
-                                    TaskCheckButton(task: task)
-                                }
-                                BlockRow(block: block, now: now)
+                        VStack(spacing: 2) {
+                            ForEach(todayBlocks) { block in
+                                AgendaRow(block: block, now: now)
                             }
                         }
                     }
                 }
 
-                SectionCard(title: "7 天内到期", count: dueSoon.count) {
+                SectionCard(title: "Due Within 7 Days", count: dueSoon.count) {
                     if dueSoon.isEmpty {
-                        Text("近期没有到期的任务。")
+                        Text("No upcoming deadlines.")
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(dueSoon) { task in
                             HStack(spacing: 10) {
                                 TaskCheckButton(task: task)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(task.displayTitle).fontWeight(.medium)
-                                    Text(task.pathDescription).font(.caption).foregroundStyle(.secondary)
+                                    Text(task.scheduleTitle).fontWeight(.medium)
+                                    Text(task.pathDescription).font(.appCallout).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 if let due = task.plannedDue {
                                     Text(Fmt.dayTime(due))
-                                        .font(.callout)
+                                        .font(.appCallout)
                                         .foregroundStyle(due < now ? Color.orange : Color.secondary)
                                 }
                                 TaskStateBadge(state: task.state(at: now))
@@ -93,33 +90,35 @@ struct TodayView: View {
             .frame(maxWidth: 780, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .navigationTitle("今日")
+        .navigationTitle("Today")
         .toolbar {
             ToolbarItem {
                 Button {
                     appState.showDailyReport = true
                 } label: {
-                    Label("每日汇报", systemImage: "list.clipboard")
+                    Label("Daily Report", systemImage: "list.clipboard")
                 }
-                .help("每日汇报（⇧⌘R）")
+                .help("Daily Report (⇧⌘R)")
             }
         }
     }
 
+    private var scheduledToday: TimeInterval {
+        todayBlocks.filter { $0.status != .cancelled }.reduce(0) { $0 + $1.duration }
+    }
+
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(Fmt.fullDay(now))
-                .font(.largeTitle.bold())
-            HStack(spacing: 14) {
-                Label("今日完成 \(completedToday.count) 项", systemImage: "checkmark.circle")
-                Label("安排 \(todayBlocks.count) 个时间块", systemImage: "calendar")
+                .font(.appLargeTitle.bold())
+            HStack(spacing: 8) {
+                SummaryPill(symbol: "checkmark.circle.fill", text: "\(completedToday.count) completed", tint: .green)
+                SummaryPill(symbol: "calendar", text: "\(todayBlocks.count) blocks", tint: .secondary)
+                SummaryPill(symbol: "clock", text: "\(Fmt.duration(scheduledToday)) scheduled", tint: .secondary)
                 if !awaiting.isEmpty {
-                    Label("\(awaiting.count) 个待确认", systemImage: "exclamationmark.circle")
-                        .foregroundStyle(.orange)
+                    SummaryPill(symbol: "exclamationmark.circle.fill", text: "\(awaiting.count) awaiting review", tint: .orange)
                 }
             }
-            .font(.callout)
-            .foregroundStyle(.secondary)
         }
     }
 }
@@ -133,10 +132,10 @@ struct SectionCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Text(title).font(.headline)
+                Text(title).font(.appTitle3.weight(.semibold))
                 if let count, count > 0 {
                     Text("\(count)")
-                        .font(.caption.bold())
+                        .font(.appCallout.bold())
                         .foregroundStyle(tint)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
@@ -147,8 +146,65 @@ struct SectionCard<Content: View>: View {
                 content
             }
         }
-        .padding(16)
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// Icon + text summary chip (status is never conveyed by color alone).
+struct SummaryPill: View {
+    let symbol: String
+    let text: String
+    var tint: Color = .secondary
+
+    var body: some View {
+        Label(text, systemImage: symbol)
+            .font(.appCallout.weight(.medium))
+            .foregroundStyle(tint == .secondary ? Color.secondary : tint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background((tint == .secondary ? Color.primary : tint).opacity(0.08), in: Capsule())
+    }
+}
+
+/// One row of today's agenda: time column, project color, title, status; the running block is highlighted.
+private struct AgendaRow: View {
+    let block: TimeBlock
+    let now: Date
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        let running = block.isRunning(at: now)
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(Fmt.time(block.start)).font(.appBody.weight(.semibold).monospacedDigit())
+                Text(Fmt.time(block.end)).font(.appCallout.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            .frame(width: 52, alignment: .trailing)
+            RoundedRectangle(cornerRadius: 2)
+                .fill(Palette.color(block.colorHex))
+                .frame(width: 4, height: 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(block.displayTitle)
+                    .font(.appBody.weight(.medium))
+                    .strikethrough(block.status == .completed)
+                    .foregroundStyle(block.status == .completed ? .secondary : .primary)
+                if let path = block.task?.pathDescription, !path.isEmpty {
+                    Text(path).font(.appCallout).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            BlockStatusLabel(block: block, now: now)
+            if let task = block.task {
+                TaskCheckButton(task: task)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(running ? Color.accentColor.opacity(0.08) : .clear,
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture { if block.isEditable { appState.confirmingBlock = block } }
     }
 }

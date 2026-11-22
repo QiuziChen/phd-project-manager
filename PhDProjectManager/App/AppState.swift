@@ -16,27 +16,66 @@ final class AppState {
     static let shared = AppState()
 
     var selection: SidebarItem? = .today
-    /// 需要用户确认的时间块（来自通知点击或应用内操作）
+    /// The block selected for review from a notification or the app.
     var confirmingBlock: TimeBlock?
     var showDailyReport = false
-    /// 每 30 秒刷新一次，用于驱动"待确认"等随时间变化的状态
+    /// Updated every 30 seconds for time-dependent status labels.
     var now = Date()
 
-    @ObservationIgnored var openMainWindow: (() -> Void)?
+    var awaitingCount = 0
+    @ObservationIgnored private var mainWindow: NSWindow?
+
+    func openBlock(_ block: TimeBlock) {
+        selection = .today
+        confirmingBlock = block
+        bringToFront()
+    }
 
     func bringToFront() {
-        NSApp.activate(ignoringOtherApps: true)
-        openMainWindow?()
+        if mainWindow == nil {
+            let root = RootView()
+                .environment(self)
+                .environment(\.locale, Locale(identifier: "en_US"))
+                .modelContainer(Persistence.container)
+                .frame(minWidth: 960, minHeight: 620)
+            let window = NSWindow(contentViewController: NSHostingController(rootView: root))
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            window.identifier = NSUserInterfaceItemIdentifier("main")
+            window.title = "PhD Project Manager"
+            window.isReleasedWhenClosed = false
+            window.setContentSize(NSSize(width: 1180, height: 760))
+            window.center()
+            if !Persistence.isRunningTests { window.setFrameAutosaveName("PhDProjectManagerMain") }
+            mainWindow = window
+        }
+        NSApp.activate()
+        if mainWindow?.isMiniaturized == true { mainWindow?.deminiaturize(nil) }
+        mainWindow?.makeKeyAndOrderFront(nil)
+        // If macOS declines the activation request (menu bar apps often are), still show the window.
+        mainWindow?.orderFrontRegardless()
     }
 }
 
 enum Persistence {
-    /// 作为单元测试宿主运行时为 true：此时使用内存数据库，不触碰真实数据
+    /// Test hosts use an in-memory database.
     static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
     static let schema = Schema([Project.self, Milestone.self, TaskItem.self, TimeBlock.self, ReviewNote.self])
 
-    /// 内存数据库（测试、预览用）
+    /// Move projects from the original colors to the validated palette (runs once; idempotent).
+    @MainActor static func migrateProjectColors(in modelContext: ModelContext? = nil) {
+        let context = modelContext ?? container.mainContext
+        let projects = (try? context.fetch(FetchDescriptor<Project>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
+        let colors = Palette.migrated(projects.map(\.colorHex))
+        var changed = false
+        for (project, color) in zip(projects, colors) where project.colorHex != color {
+            project.colorHex = color
+            changed = true
+        }
+        if changed { try? context.save() }
+    }
+
+    /// In-memory container for tests and previews.
     @MainActor static func makeInMemoryContainer() throws -> ModelContainer {
         try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
     }
@@ -51,7 +90,7 @@ enum Persistence {
         do {
             return try ModelContainer(for: schema, configurations: [config])
         } catch {
-            fatalError("无法打开数据库：\(error)")
+            fatalError("Could not open the database: \(error)")
         }
     }()
 }

@@ -1,21 +1,104 @@
 import SwiftUI
 import SwiftData
 
-/// 周视图日历：左侧待排期任务，右侧时间轴。把任务拖到时间轴上生成时间块，
-/// 拖动时间块可移动（可跨天），拖动底边可调整时长。
 struct CalendarWeekView: View {
     @Environment(\.modelContext) private var context
-    @Environment(AppState.self) private var appState
+    @State private var weekStart = Calendar.app.startOfWeek(for: Date())
+    @State private var showTray = true
+    @State private var onlyUnscheduled = true
+    @AppStorage(Keys.calendarStartHour) private var startHour = 10
+    @AppStorage(Keys.calendarEndHour) private var endHour = 20
+    @AppStorage(Keys.calendarZoom) private var zoom = 1.0
 
+    /// Hours that fill the visible area when the calendar opens; the rest of the day scrolls.
+    private var viewport: Range<Int> {
+        let start = min(max(0, startHour), 23)
+        return start..<min(max(start + 1, endHour), 24)
+    }
+
+    var body: some View {
+        HSplitView {
+            if showTray {
+                TaskTrayView(onlyUnscheduled: $onlyUnscheduled)
+                    .frame(minWidth: 170, idealWidth: 200, maxWidth: 240)
+            }
+            WeekTimeline(weekStart: weekStart, editable: true, viewportHours: viewport, zoom: zoom,
+                         onUnschedule: returnToTray)
+                .padding(.horizontal, 10)
+                .padding(.top, 2)
+                .frame(minWidth: 0, maxWidth: .infinity)
+        }
+        .navigationTitle("Calendar · \(Fmt.weekRange(starting: weekStart))")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { showTray.toggle() } label: {
+                    Label("Task Tray", systemImage: "sidebar.leading")
+                }
+                .help(showTray ? "Hide Task Tray" : "Show Task Tray")
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { shift(-1) } label: { Label("Previous Week", systemImage: "chevron.left") }
+                    .keyboardShortcut(.leftArrow, modifiers: .command)
+                    .help("Previous Week (⌘←)")
+                Button("Today") { weekStart = Calendar.app.startOfWeek(for: Date()) }
+                    .keyboardShortcut("t", modifiers: .command)
+                    .help("This Week (⌘T)")
+                Button { shift(1) } label: { Label("Next Week", systemImage: "chevron.right") }
+                    .keyboardShortcut(.rightArrow, modifiers: .command)
+                    .help("Next Week (⌘→)")
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { zoom = max(0.6, zoom - 0.15) } label: {
+                    Label("Zoom Out", systemImage: "minus.magnifyingglass")
+                }
+                .keyboardShortcut("-", modifiers: .command)
+                .disabled(zoom <= 0.6)
+                .help("Show more hours (⌘−)")
+                Button { zoom = min(2.0, zoom + 0.15) } label: {
+                    Label("Zoom In", systemImage: "plus.magnifyingglass")
+                }
+                .keyboardShortcut("=", modifiers: .command)
+                .disabled(zoom >= 2.0)
+                .help("Taller hours (⌘=)")
+            }
+        }
+    }
+
+    private func returnToTray(_ block: TimeBlock) {
+        guard block.isEditable, let task = block.task else { return }
+        Scheduler.unschedule(block, in: context)
+        Scheduler.commit(context)
+        if task.state() != .unscheduled { onlyUnscheduled = false }
+        showTray = true
+    }
+
+    private func shift(_ direction: Int) {
+        weekStart = Calendar.app.date(byAdding: .weekOfYear, value: direction, to: weekStart) ?? weekStart
+    }
+}
+
+struct WeekTimeline: View {
+    let weekStart: Date
+    let editable: Bool
+    /// Fixed hours filling the height (desktop widget).
+    var visibleHours: Range<Int> = 0..<24
+    /// Main calendar: the whole day scrolls, and these hours fill the visible area on open.
+    var viewportHours: Range<Int>? = nil
+    /// Hour-height multiplier for the main calendar (⌘− / ⌘=).
+    var zoom: Double = 1.0
+    var onUnschedule: ((TimeBlock) -> Void)? = nil
+    @Environment(\.modelContext) private var context
+    @Environment(AppState.self) private var appState
     @Query(filter: #Predicate<TimeBlock> { $0.statusRaw != "cancelled" }, sort: \TimeBlock.start)
     private var blocks: [TimeBlock]
 
-    @State private var weekStart: Date = Calendar.app.startOfWeek(for: Date())
-
-    static let gridSpace = "calendarGrid"
-    private let hourHeight: CGFloat = 52
-    private let timeColWidth: CGFloat = 52
+    static let gridSpace = "weekTimeline"
     private let cal = Calendar.app
+
+    private var compact: Bool { viewportHours == nil }
+    private var timeColWidth: CGFloat { compact ? 40 : 52 }
+    /// Hours laid out in the grid.
+    private var hours: Range<Int> { compact ? visibleHours : 0..<24 }
 
     private var days: [Date] {
         (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: weekStart) }
@@ -26,159 +109,149 @@ struct CalendarWeekView: View {
     }
 
     var body: some View {
-        HSplitView {
-            TaskTrayView()
-                .frame(minWidth: 220, idealWidth: 260, maxWidth: 380)
-
-            VStack(spacing: 0) {
-                toolbarRow
-                dayHeaderRow
-                Divider()
-                GeometryReader { geo in
-                    let colW = max(40, (geo.size.width - timeColWidth) / 7)
+        VStack(spacing: compact ? 6 : 4) {
+            dayHeader
+            GeometryReader { geo in
+                let colW = max(1, (geo.size.width - timeColWidth) / 7)
+                if let viewport = viewportHours {
+                    // 56 pt per hour on roomy windows (more of the day is visible); smaller only when needed
+                    // to keep the opening hours on screen. Zoom scales either.
+                    let fit = geo.size.height / CGFloat(max(1, viewport.count))
+                    let hourHeight = max(24, min(fit, 56) * CGFloat(zoom))
                     ScrollViewReader { proxy in
                         ScrollView(.vertical) {
-                            grid(colW: colW, width: geo.size.width)
+                            timeline(colW: colW, hourHeight: hourHeight)
+                                .frame(height: hourHeight * 24)
+                                .background(alignment: .topLeading) {
+                                    VStack(spacing: 0) {
+                                        ForEach(0..<24, id: \.self) { hour in
+                                            Color.clear.frame(height: hourHeight).id(hour)
+                                        }
+                                    }
+                                }
                         }
-                        .onAppear { proxy.scrollTo("hour-7", anchor: .top) }
+                        // Runs after layout (and again if the window resize changes the hour height),
+                        // so the start hour lands at the top of the visible area.
+                        .task(id: hourHeight) {
+                            await Task.yield()
+                            proxy.scrollTo(viewport.lowerBound, anchor: .top)
+                        }
                     }
+                } else {
+                    timeline(colW: colW, hourHeight: max(1, geo.size.height) / CGFloat(max(1, visibleHours.count)))
                 }
             }
-            .frame(minWidth: 520)
         }
-        .navigationTitle("日历")
     }
 
-    // MARK: - 头部
-
-    private var toolbarRow: some View {
-        HStack(spacing: 8) {
-            Button { shiftWeek(-1) } label: { Image(systemName: "chevron.left") }
-            Button("本周") { weekStart = cal.startOfWeek(for: Date()) }
-            Button { shiftWeek(1) } label: { Image(systemName: "chevron.right") }
-            Text(weekTitle)
-                .font(.title3.bold())
-                .padding(.leading, 6)
-            Spacer()
-            Text("拖动时间块移动 · 拖底边调整时长 · 点击查看")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    @ViewBuilder
+    private func timeline(colW: CGFloat, hourHeight: CGFloat) -> some View {
+        let grid = grid(colW: colW, hourHeight: hourHeight)
+        if editable {
+            grid.dropDestination(for: String.self) { items, location in
+                handleDrop(items: items, location: location, colW: colW, hourHeight: hourHeight)
+            }
+        } else {
+            grid
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
     }
 
-    private var dayHeaderRow: some View {
+    private var dayHeader: some View {
         HStack(spacing: 0) {
-            Color.clear.frame(width: timeColWidth, height: 1)
+            Color.clear.frame(width: timeColWidth)
             ForEach(days, id: \.self) { day in
-                let isToday = cal.isDate(day, inSameDayAs: appState.now)
-                VStack(spacing: 2) {
-                    Text(Fmt.weekday(day))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(Fmt.dayNumber(day))
-                        .font(.system(size: 17, weight: isToday ? .bold : .regular))
-                        .foregroundStyle(isToday ? Color.accentColor : Color.primary)
+                let today = cal.isDate(day, inSameDayAs: appState.now)
+                Group {
+                    if compact {
+                        Text("\(Fmt.weekday(day)) \(Fmt.dayNumber(day))")
+                            .font(.appCallout.weight(today ? .bold : .medium))
+                            .foregroundStyle(today ? Color.accentColor : Color.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 3)
+                            .background(today ? Color.accentColor.opacity(0.13) : .clear, in: Capsule())
+                    } else {
+                        HStack(spacing: 5) {
+                            Text(Fmt.weekday(day))
+                                .font(.appCallout.weight(.medium))
+                                .foregroundStyle(today ? Color.accentColor : Color.secondary)
+                            Text(Fmt.dayNumber(day))
+                                .font(.app(size: 17, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(today ? Color.white : Color.primary)
+                                .padding(.horizontal, 7)
+                                .frame(minWidth: 30, minHeight: 26)
+                                .background(today ? Color.accentColor : .clear, in: Capsule())
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity)
             }
         }
-        .padding(.bottom, 6)
+        .frame(height: compact ? 22 : 36)
     }
 
-    private var weekTitle: String {
-        guard let last = days.last, let first = days.first else { return "" }
-        return "\(Fmt.monthDay(first)) – \(Fmt.monthDay(last))"
-    }
-
-    private func shiftWeek(_ delta: Int) {
-        weekStart = cal.date(byAdding: .day, value: 7 * delta, to: weekStart) ?? weekStart
-    }
-
-    // MARK: - 网格
-
-    private func grid(colW: CGFloat, width: CGFloat) -> some View {
-        let segments = layoutSegments()
-        return ZStack(alignment: .topLeading) {
-            GridBackground(hourHeight: hourHeight, timeColWidth: timeColWidth, colW: colW, todayIndex: todayIndex)
+    private func grid(colW: CGFloat, hourHeight: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            GridBackground(hourHeight: hourHeight, timeColWidth: timeColWidth, colW: colW, todayIndex: todayIndex,
+                           hours: hours, shadeWeekend: !compact)
                 .allowsHitTesting(false)
 
-            VStack(spacing: 0) {
-                ForEach(0..<24, id: \.self) { h in
-                    Color.clear.frame(height: hourHeight).id("hour-\(h)")
-                }
-            }
-            .allowsHitTesting(false)
-
-            ForEach(segments) { seg in
-                let rect = self.blockRect(for: seg, colW: colW)
+            ForEach(layoutSegments()) { seg in
+                let start = clockHour(seg.start)
+                let end = cal.isDate(seg.start, inSameDayAs: seg.end) ? clockHour(seg.end) : 24
+                let laneWidth = colW / CGFloat(seg.laneCount)
                 CalendarBlockView(
-                    segment: seg,
-                    width: rect.width,
-                    height: rect.height,
-                    hourHeight: hourHeight,
-                    colW: colW,
-                    now: appState.now,
-                    onMove: { d, m in
-                        Scheduler.move(seg.block, days: d, minutes: m)
+                    segment: seg, width: max(1, laneWidth - 3),
+                    height: max(2, CGFloat(end - start) * hourHeight - 1),
+                    hourHeight: hourHeight, colW: colW, now: appState.now, editable: editable,
+                    onUnschedule: onUnschedule,
+                    onMove: { days, minutes in
+                        Scheduler.move(seg.block, days: days, minutes: minutes)
                         Scheduler.commit(context)
                     },
-                    onResize: { m in
-                        Scheduler.resize(seg.block, deltaMinutes: m)
+                    onResize: { minutes in
+                        Scheduler.resize(seg.block, deltaMinutes: minutes)
                         Scheduler.commit(context)
                     }
                 )
-                .padding(.leading, rect.minX)
-                .padding(.top, rect.minY)
+                .offset(x: timeColWidth + CGFloat(seg.dayIndex) * colW + CGFloat(seg.lane) * laneWidth + 1,
+                        y: (CGFloat(start) - CGFloat(hours.lowerBound)) * hourHeight)
             }
 
-            if let todayIndex {
-                nowLine(dayIndex: todayIndex, colW: colW)
+            if let todayIndex, hours.contains(Int(clockHour(appState.now))) {
+                let y = (clockHour(appState.now) - CGFloat(hours.lowerBound)) * hourHeight
+                Rectangle().fill(.red).frame(width: colW, height: compact ? 1 : 1.5)
+                    .offset(x: timeColWidth + CGFloat(todayIndex) * colW, y: y)
                     .allowsHitTesting(false)
+                if !compact {
+                    Circle().fill(.red).frame(width: 8, height: 8)
+                        .offset(x: timeColWidth + CGFloat(todayIndex) * colW - 4, y: y - 3.25)
+                        .allowsHitTesting(false)
+                    Text(Fmt.time(appState.now))
+                        .font(.app(size: 10, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(.red, in: Capsule())
+                        .frame(width: timeColWidth - 4, alignment: .trailing)
+                        .offset(y: y - 7)
+                        .allowsHitTesting(false)
+                }
             }
         }
-        .frame(width: width, height: hourHeight * 24, alignment: .topLeading)
+        .clipped()
         .contentShape(Rectangle())
         .coordinateSpace(name: Self.gridSpace)
-        .dropDestination(for: String.self) { items, location in
-            handleDrop(items: items, location: location, colW: colW)
-        }
     }
 
-    private func blockRect(for seg: BlockSegment, colW: CGFloat) -> CGRect {
-        let dayStart = cal.startOfDay(for: seg.start)
-        let y = CGFloat(seg.start.timeIntervalSince(dayStart) / 3600) * hourHeight
-        let h = max(18, CGFloat(seg.end.timeIntervalSince(seg.start) / 3600) * hourHeight - 2)
-        let laneW = colW / CGFloat(seg.laneCount)
-        let x = timeColWidth + CGFloat(seg.dayIndex) * colW + CGFloat(seg.lane) * laneW + 2
-        return CGRect(x: x, y: y + 1, width: max(12, laneW - 4), height: h)
+    private func clockHour(_ date: Date) -> CGFloat {
+        let time = cal.dateComponents([.hour, .minute, .second], from: date)
+        return CGFloat(time.hour ?? 0) + CGFloat(time.minute ?? 0) / 60 + CGFloat(time.second ?? 0) / 3600
     }
-
-    private func nowLine(dayIndex: Int, colW: CGFloat) -> some View {
-        let now = appState.now
-        let y = CGFloat(now.timeIntervalSince(cal.startOfDay(for: now)) / 3600) * hourHeight
-        let x = timeColWidth + CGFloat(dayIndex) * colW
-        return ZStack(alignment: .leading) {
-            Rectangle()
-                .fill(Color.red)
-                .frame(width: colW, height: 1.5)
-            Circle()
-                .fill(Color.red)
-                .frame(width: 7, height: 7)
-                .offset(x: -3.5)
-        }
-        .offset(x: x, y: y - 0.75)
-    }
-
-    // MARK: - 布局
 
     private func layoutSegments() -> [BlockSegment] {
         var result: [BlockSegment] = []
         for (i, day) in days.enumerated() {
             let dayStart = cal.startOfDay(for: day)
             guard let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) else { continue }
-            let segs = blocks
+            let segs: [BlockSegment] = blocks
                 .filter { $0.start < dayEnd && $0.end > dayStart }
                 .map { b in
                     BlockSegment(
@@ -190,13 +263,12 @@ struct CalendarWeekView: View {
                         isTail: b.end <= dayEnd
                     )
                 }
-                .sorted { $0.start < $1.start }
-            result += assignLanes(segs)
+            result += assignLanes(segs.sorted { $0.start < $1.start })
         }
         return result
     }
 
-    /// 重叠的时间块并排显示
+    /// Display overlapping blocks in separate lanes.
     private func assignLanes(_ segs: [BlockSegment]) -> [BlockSegment] {
         var output: [BlockSegment] = []
         var cluster: [BlockSegment] = []
@@ -232,9 +304,7 @@ struct CalendarWeekView: View {
         return output
     }
 
-    // MARK: - 拖放
-
-    private func handleDrop(items: [String], location: CGPoint, colW: CGFloat) -> Bool {
+    private func handleDrop(items: [String], location: CGPoint, colW: CGFloat, hourHeight: CGFloat) -> Bool {
         guard let raw = items.first, raw.hasPrefix(TaskDrag.prefix),
               let uid = UUID(uuidString: String(raw.dropFirst(TaskDrag.prefix.count)))
         else { return false }
@@ -243,10 +313,10 @@ struct CalendarWeekView: View {
         guard let task = try? context.fetch(descriptor).first, !task.isCompleted else { return false }
 
         let dayIndex = min(6, max(0, Int((location.x - timeColWidth) / colW)))
-        var minutes = Int((location.y / hourHeight * 60 / 15).rounded(.down)) * 15
+        var minutes = hours.lowerBound * 60 + Int((location.y / hourHeight * 60 / 15).rounded(.down)) * 15
         minutes = min(max(0, minutes), 24 * 60 - 15)
         guard let day = cal.date(byAdding: .day, value: dayIndex, to: weekStart) else { return false }
-        let start = cal.startOfDay(for: day).addingTimeInterval(Double(minutes) * 60)
+        guard let start = cal.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) else { return false }
 
         Scheduler.schedule(task, start: start, minutes: task.suggestedBlockMinutes, in: context)
         Scheduler.commit(context)
@@ -272,38 +342,39 @@ struct BlockSegment: Identifiable {
     var id: String { "\(block.uid.uuidString)-\(dayIndex)" }
 }
 
-// MARK: - 背景网格
+// MARK: - Background grid
 
 private struct GridBackground: View {
     let hourHeight: CGFloat
     let timeColWidth: CGFloat
     let colW: CGFloat
     let todayIndex: Int?
+    var hours: Range<Int> = 0..<24
+    var shadeWeekend = false
 
     var body: some View {
         Canvas { ctx, size in
+            if shadeWeekend {
+                // Saturday and Sunday (the week starts on Monday).
+                let rect = CGRect(x: timeColWidth + 5 * colW, y: 0, width: 2 * colW, height: size.height)
+                ctx.fill(Path(rect), with: .color(Color.primary.opacity(0.025)))
+            }
             if let t = todayIndex {
                 let rect = CGRect(x: timeColWidth + CGFloat(t) * colW, y: 0, width: colW, height: size.height)
                 ctx.fill(Path(rect), with: .color(Color.accentColor.opacity(0.05)))
             }
-            for h in 0...24 {
-                let y = CGFloat(h) * hourHeight
+            for h in hours.lowerBound...hours.upperBound {
+                let y = CGFloat(h - hours.lowerBound) * hourHeight
                 var line = Path()
                 line.move(to: CGPoint(x: timeColWidth, y: y))
                 line.addLine(to: CGPoint(x: size.width, y: y))
                 ctx.stroke(line, with: .color(Color.secondary.opacity(0.28)), lineWidth: 0.5)
 
-                if h < 24 {
-                    var half = Path()
-                    half.move(to: CGPoint(x: timeColWidth, y: y + hourHeight / 2))
-                    half.addLine(to: CGPoint(x: size.width, y: y + hourHeight / 2))
-                    ctx.stroke(half, with: .color(Color.secondary.opacity(0.12)), style: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
-                }
-                if h > 0 && h < 24 {
+                if h.isMultiple(of: hourHeight >= 36 ? 1 : (hourHeight < 25 ? 3 : 2)) {
                     let label = Text(String(format: "%02d:00", h))
-                        .font(.system(size: 10))
+                        .font(.app(size: 11))
                         .foregroundColor(.secondary)
-                    ctx.draw(label, at: CGPoint(x: timeColWidth - 6, y: y), anchor: .trailing)
+                    ctx.draw(label, at: CGPoint(x: timeColWidth - 6, y: min(max(6, y), size.height - 6)), anchor: .trailing)
                 }
             }
             for d in 0...7 {

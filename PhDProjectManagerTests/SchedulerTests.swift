@@ -12,9 +12,9 @@ struct SchedulerTests {
     init() throws {
         container = try Persistence.makeInMemoryContainer()
         context = container.mainContext
-        let project = Project(title: "论文", colorHex: Palette.colors[0], sortIndex: 0)
-        let milestone = Milestone(title: "第一章", sortIndex: 0)
-        task = TaskItem(title: "写引言", sortIndex: 0, estimatedMinutes: 120)
+        let project = Project(title: "Thesis", colorHex: Palette.colors[0], sortIndex: 0)
+        let milestone = Milestone(title: "Chapter One", sortIndex: 0)
+        task = TaskItem(title: "Write introduction", sortIndex: 0, estimatedMinutes: 120)
         context.insert(project)
         context.insert(milestone)
         context.insert(task)
@@ -30,24 +30,24 @@ struct SchedulerTests {
         return b
     }
 
-    // MARK: - 完成
+    // MARK: - Completion
 
     @Test func checkboxCompletionUsesClickTime() {
-        let past = block(-24 * 60, 60)        // 昨天的块，未确认
-        let future = block(120, 60)           // 两小时后的块
+        let past = block(-24 * 60, 60)        // Yesterday's unreviewed block.
+        let future = block(120, 60)           // A block two hours from now.
         let before = Date()
 
         Scheduler.complete(task, in: context)
 
         let completedAt = try! #require(task.completedAt)
-        #expect(completedAt >= before)        // 是勾选时刻，而不是昨天块的结束时间
+        #expect(completedAt >= before)        // Use the time of the click for direct completion.
         #expect(past.status == .completed)
         #expect(future.status == .cancelled)
         #expect(task.state() == .completed)
     }
 
     @Test func respondingToBlockCountsAsOnTime() {
-        let awaiting = block(-90, 60)         // 30 分钟前结束
+        let awaiting = block(-90, 60)         // Ended 30 minutes ago.
 
         Scheduler.complete(task, respondingTo: awaiting, in: context)
 
@@ -70,7 +70,7 @@ struct SchedulerTests {
         #expect(task.state() == .awaiting)
     }
 
-    // MARK: - 延长
+    // MARK: - Extensions
 
     @Test func extendCreatesExtensionBlockWithoutMovingPlannedDue() throws {
         let original = block(-90, 60)
@@ -81,9 +81,9 @@ struct SchedulerTests {
         #expect(original.status == .extended)
         #expect(newBlock.isExtension)
         #expect(newBlock.duration == 30 * 60)
-        #expect(newBlock.start >= Date().addingTimeInterval(-1))   // 已过期的块从现在起延长
-        #expect(task.plannedDue == due)                             // 延长块不改变计划完成时间
-        #expect(task.actualDuration == 3600)                        // 已延长的块计入实际用时
+        #expect(newBlock.start >= Date().addingTimeInterval(-1))   // Extend an expired block from the current time.
+        #expect(task.plannedDue == due)                             // Extensions do not change the original due date.
+        #expect(task.actualDuration == 3600)                        // Extended blocks count toward actual time.
     }
 
     @Test func extendTomorrowKeepsSameSlot() throws {
@@ -94,7 +94,7 @@ struct SchedulerTests {
         #expect(newBlock.duration == original.duration)
     }
 
-    // MARK: - 移动 / 调整
+    // MARK: - Moving and resizing
 
     @Test func moveAcrossDaysAndResizeRespectsMinimum() {
         let b = block(60, 60)
@@ -104,7 +104,7 @@ struct SchedulerTests {
         #expect(b.start == Calendar.app.date(byAdding: .day, value: 1, to: start)!.addingTimeInterval(1800))
         #expect(b.duration == 3600)
 
-        Scheduler.resize(b, deltaMinutes: -50)    // 会短于 15 分钟，忽略
+        Scheduler.resize(b, deltaMinutes: -50)    // Ignore durations under 15 minutes.
         #expect(b.duration == 3600)
         Scheduler.resize(b, deltaMinutes: -45)
         #expect(b.duration == 15 * 60)
@@ -118,12 +118,62 @@ struct SchedulerTests {
         #expect(b.start == start)
     }
 
-    // MARK: - 模型计算
+    // MARK: - Model calculations
+
+    @Test func editingEstimateResizesAnExistingCalendarBlock() throws {
+        let b = block(60, 120)
+        let start = b.start
+        try context.save()
+        for minutes in [180, 45] {
+            Scheduler.updateEstimate(task, minutes: minutes)
+            try context.save()
+            let saved = try #require(ModelContext(container).fetch(FetchDescriptor<TimeBlock>()).first)
+            #expect(saved.start == start)
+            #expect(saved.end == start.addingTimeInterval(Double(minutes * 60)))
+            #expect(task.estimatedMinutes == minutes)
+            #expect(task.plannedDue == saved.end)
+        }
+    }
+
+    @Test func editingEstimateAdjustsLatestOriginalSlotsFirst() {
+        let history = block(-120, 30)
+        history.status = .extended
+        let extensionBlock = block(60, 30, extension: true)
+        let first = block(120, 60)
+        let last = block(240, 30)
+        Scheduler.updateEstimate(task, minutes: 150)
+        #expect(first.duration == 60 * 60)
+        #expect(last.duration == 60 * 60)
+        Scheduler.updateEstimate(task, minutes: 75)
+        #expect(first.duration == 30 * 60)
+        #expect(last.duration == 15 * 60)
+        #expect(history.duration == 30 * 60)
+        #expect(extensionBlock.duration == 30 * 60)
+    }
+
+    @Test func unschedulingReturnsTheTaskToTheTrayForRescheduling() throws {
+        let first = block(60, 90)
+        let last = block(240, 30)
+        try context.save()
+        Scheduler.unschedule(last, in: context)
+        #expect(task.state() == .scheduled)
+        #expect(task.visibleBlocks == [first])
+        Scheduler.unschedule(first, in: context)
+        try context.save()
+        let fresh = ModelContext(container)
+        let saved = try #require(fresh.fetch(FetchDescriptor<TaskItem>()).first)
+        #expect(saved.state() == .unscheduled)
+        #expect(saved.plannedDue == nil)
+        #expect(try fresh.fetchCount(FetchDescriptor<TimeBlock>()) == 0)
+        let replacement = Scheduler.schedule(saved, start: Date(), minutes: saved.suggestedBlockMinutes, in: fresh)
+        #expect(replacement.duration == 120 * 60)
+        #expect(saved.state() == .scheduled)
+    }
 
     @Test func suggestedBlockMinutesUsesRemainingEstimate() {
         #expect(task.suggestedBlockMinutes == 120)
         _ = block(60, 50)
-        // 剩余 70 分钟 → 按 15 分钟取整为 75
+        // Round the remaining 70 minutes up to 75.
         #expect(task.suggestedBlockMinutes == 75)
     }
 
@@ -132,11 +182,11 @@ struct SchedulerTests {
         let due = cal.date(bySettingHour: 18, minute: 0, second: 0, of: Date())!
         task.manualDue = due
 
-        #expect(task.delayDays(now: due.addingTimeInterval(-3600)) == nil)   // 未到期
-        #expect(task.delayDays(now: due.addingTimeInterval(3600)) == 0)      // 当天过期
+        #expect(task.delayDays(now: due.addingTimeInterval(-3600)) == nil)   // Before the deadline.
+        #expect(task.delayDays(now: due.addingTimeInterval(3600)) == 0)      // Past the deadline on the same day.
         task.completedAt = cal.date(byAdding: .day, value: 2, to: due)
         #expect(task.delayDays() == 2)
         task.completedAt = cal.date(byAdding: .day, value: -1, to: due)
-        #expect(task.delayDays() == -1)                                      // 提前完成
+        #expect(task.delayDays() == -1)                                      // Early completion.
     }
 }

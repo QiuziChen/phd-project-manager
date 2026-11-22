@@ -9,6 +9,9 @@ struct CalendarBlockView: View {
     let hourHeight: CGFloat
     let colW: CGFloat
     let now: Date
+    let editable: Bool
+    let onUnschedule: ((TimeBlock) -> Void)?
+    @Environment(AppState.self) private var appState
     var onMove: (_ days: Int, _ minutes: Int) -> Void
     var onResize: (_ minutes: Int) -> Void
 
@@ -19,19 +22,19 @@ struct CalendarBlockView: View {
     @State private var cursorPushed = false
 
     private var block: TimeBlock { segment.block }
-    private var color: Color { Color(hex: block.colorHex) }
+    private var color: Color { Palette.color(block.colorHex) }
 
     var body: some View {
         let awaiting = block.isAwaiting(at: now)
         let done = block.status == .completed || block.status == .extended
-        let shownHeight = max(18, height + resizeDelta)
+        let shownHeight = max(2, height + resizeDelta)
 
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 5)
                 .fill(color.opacity(done ? 0.12 : 0.24))
             RoundedRectangle(cornerRadius: 5)
                 .strokeBorder(
-                    awaiting ? Color.orange : color.opacity(0.85),
+                    awaiting ? Color.orange : color.opacity(0.30),
                     style: StrokeStyle(lineWidth: awaiting ? 1.6 : 0.8, dash: block.isExtension ? [4, 3] : [])
                 )
             Rectangle()
@@ -40,41 +43,56 @@ struct CalendarBlockView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 1.5))
                 .padding(.vertical, 2)
 
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 3) {
-                    statusIcon(awaiting: awaiting)
-                    Text(block.task?.displayTitle ?? "（已删除任务）")
-                        .font(.system(size: 11, weight: .semibold))
-                        .lineLimit(shownHeight > 40 ? 2 : 1)
-                        .strikethrough(block.status == .completed)
-                }
-                if shownHeight > 34 {
-                    Text(timeText)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+            if shownHeight >= 12 {
+                blockLabel(height: shownHeight, awaiting: awaiting, done: done)
             }
-            .padding(.leading, 7)
-            .padding(.top, 3)
-            .padding(.trailing, 3)
-            .foregroundStyle(done ? .secondary : .primary)
 
-            if block.isEditable && segment.isTail {
+            if editable && block.isEditable && segment.isTail {
                 resizeHandle(height: shownHeight)
             }
         }
         .frame(width: width, height: shownHeight, alignment: .topLeading)
+        .clipped()
         .contentShape(RoundedRectangle(cornerRadius: 5))
         .shadow(color: .black.opacity(isDragging ? 0.2 : 0), radius: 6, y: 2)
         .offset(dragOffset)
         .opacity(isDragging ? 0.85 : 1)
-        .onTapGesture { showPopover = true }
-        .gesture(moveGesture, including: block.isEditable ? .all : .subviews)
-        .popover(isPresented: $showPopover, arrowEdge: .trailing) {
-            BlockPopover(block: block) { showPopover = false }
+        .onTapGesture {
+            if editable { showPopover = true } else { appState.openBlock(block) }
         }
-        .help(block.task?.pathDescription ?? "")
+        .gesture(moveGesture, including: editable && block.isEditable ? .all : .subviews)
+        .contextMenu {
+            if block.isEditable, let onUnschedule {
+                Button("Unschedule", systemImage: "tray.and.arrow.down") { onUnschedule(block) }
+            }
+        }
+        .popover(isPresented: $showPopover, arrowEdge: .trailing) {
+            BlockPopover(block: block, onUnschedule: onUnschedule) { showPopover = false }
+        }
+        .help("\(block.displayTitle) · \(timeText)")
+        .accessibilityLabel("\(block.displayTitle), \(timeText)")
+    }
+
+    private func blockLabel(height: CGFloat, awaiting: Bool, done: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 3) {
+                statusIcon(awaiting: awaiting)
+                Text(block.displayTitle)
+                    .font(.app(size: 13, weight: .semibold))
+                    .lineLimit(height > 40 ? 2 : 1)
+                    .strikethrough(block.status == .completed)
+            }
+            if height > 34 {
+                Text(timeText)
+                    .font(.app(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.leading, 5)
+        .padding(.top, height < 18 ? 0 : 2)
+        .padding(.trailing, 3)
+        .foregroundStyle(done ? .secondary : .primary)
     }
 
     private var timeText: String {
@@ -87,15 +105,15 @@ struct CalendarBlockView: View {
     private func statusIcon(awaiting: Bool) -> some View {
         if awaiting {
             Image(systemName: "exclamationmark.circle.fill")
-                .font(.system(size: 10))
+                .font(.app(size: 10))
                 .foregroundStyle(.orange)
         } else if block.status == .completed {
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 10))
+                .font(.app(size: 10))
                 .foregroundStyle(.green)
         } else if block.status == .extended {
             Image(systemName: "arrow.uturn.right.circle")
-                .font(.system(size: 10))
+                .font(.app(size: 10))
                 .foregroundStyle(.purple)
         }
     }
@@ -105,9 +123,9 @@ struct CalendarBlockView: View {
             Spacer(minLength: 0)
             Rectangle()
                 .fill(Color.white.opacity(0.001))
-                .frame(height: 7)
+                .frame(height: min(6, height / 3))
                 .onHover { inside in
-                    // 只在状态切换时 push/pop，保证光标栈平衡
+                    // Balance cursor pushes and pops.
                     guard inside != cursorPushed else { return }
                     cursorPushed = inside
                     if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
@@ -116,7 +134,7 @@ struct CalendarBlockView: View {
                     if cursorPushed { NSCursor.pop(); cursorPushed = false }
                 }
                 .gesture(
-                    DragGesture(minimumDistance: 1, coordinateSpace: .named(CalendarWeekView.gridSpace))
+                    DragGesture(minimumDistance: 1, coordinateSpace: .named(WeekTimeline.gridSpace))
                         .onChanged { value in
                             resizeDelta = CGFloat(snappedMinutes(value.translation.height)) / 60 * hourHeight
                         }
@@ -131,7 +149,7 @@ struct CalendarBlockView: View {
     }
 
     private var moveGesture: some Gesture {
-        DragGesture(minimumDistance: 4, coordinateSpace: .named(CalendarWeekView.gridSpace))
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(WeekTimeline.gridSpace))
             .onChanged { value in
                 isDragging = true
                 let days = snappedDays(value.translation.width)
@@ -156,28 +174,28 @@ struct CalendarBlockView: View {
     }
 }
 
-// MARK: - 点击时间块的弹出面板
+// MARK: - Block details
 
 struct BlockPopover: View {
     let block: TimeBlock
+    let onUnschedule: ((TimeBlock) -> Void)?
     var onClose: () -> Void
 
-    @Environment(\.modelContext) private var context
     @Environment(AppState.self) private var appState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(block.task?.displayTitle ?? "（已删除任务）")
-                    .font(.headline)
+                Text(block.displayTitle)
+                    .font(.appHeadline)
                 if let path = block.task?.pathDescription, !path.isEmpty {
-                    Text(path).font(.caption).foregroundStyle(.secondary)
+                    Text(path).font(.appCallout).foregroundStyle(.secondary)
                 }
                 HStack {
                     Text(Fmt.day(block.start) + " " + Fmt.range(block.start, block.end))
-                        .font(.callout)
+                        .font(.appCallout)
                     if block.isExtension {
-                        Text("延长").font(.caption).foregroundStyle(.purple)
+                        Text("Extension").font(.appCallout).foregroundStyle(.purple)
                     }
                     Spacer()
                     BlockStatusLabel(block: block, now: appState.now)
@@ -192,22 +210,17 @@ struct BlockPopover: View {
             Divider()
             HStack {
                 if let project = block.task?.project {
-                    Button("在项目中查看") {
+                    Button("Show in Project") {
                         onClose()
                         appState.selection = .project(project.persistentModelID)
                     }
                     .buttonStyle(.link)
                 }
                 Spacer()
-                if block.isEditable {
-                    Button("删除时间块", role: .destructive) {
+                if block.isEditable, let onUnschedule {
+                    Button("Unschedule") {
                         onClose()
-                        let target = block
-                        Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 200_000_000)
-                            Scheduler.delete(target, in: context)
-                            Scheduler.commit(context)
-                        }
+                        onUnschedule(block)
                     }
                 }
             }
@@ -217,36 +230,36 @@ struct BlockPopover: View {
     }
 }
 
-// MARK: - 左侧待排期任务
+// MARK: - Unscheduled task tray
 
 struct TaskTrayView: View {
     @Query(filter: #Predicate<TaskItem> { $0.completedAt == nil }, sort: \TaskItem.sortIndex)
     private var openTasks: [TaskItem]
     @Query(sort: \Project.sortIndex) private var projects: [Project]
 
-    @State private var onlyUnscheduled = true
+    @Binding var onlyUnscheduled: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("待排期任务").font(.headline)
+                Text("Task Tray").font(.appHeadline)
                 Spacer()
-                Toggle("仅未排期", isOn: $onlyUnscheduled)
+                Toggle("Unscheduled only", isOn: $onlyUnscheduled)
                     .toggleStyle(.checkbox)
-                    .font(.caption)
+                    .font(.appCallout)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             Divider()
 
             if openTasks.isEmpty {
-                ContentUnavailableView("没有未完成的任务", systemImage: "tray", description: Text("先在项目里添加任务"))
+                ContentUnavailableView("No open tasks", systemImage: "tray", description: Text("Add a task to a project to get started."))
             } else {
                 List {
                     ForEach(projects.filter { !$0.isArchived }) { project in
                         let projectTasks = trayTasks(for: project)
                         if !projectTasks.isEmpty {
-                            Section(project.title.isEmpty ? "未命名项目" : project.title) {
+                            Section(project.title.isEmpty ? "Untitled project" : project.title) {
                                 ForEach(projectTasks) { task in
                                     TrayTaskRow(task: task)
                                         .draggable(TaskDrag.payload(for: task)) {
@@ -263,8 +276,8 @@ struct TaskTrayView: View {
                 .listStyle(.sidebar)
             }
 
-            Text("把任务拖到右侧时间轴上排期")
-                .font(.caption)
+            Text("Drag a task onto the calendar to schedule it.")
+                .font(.appCallout)
                 .foregroundStyle(.secondary)
                 .padding(10)
         }
@@ -288,14 +301,14 @@ private struct TrayTaskRow: View {
     var body: some View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 2)
-                .fill(Color(hex: task.colorHex))
+                .fill(Palette.color(task.colorHex))
                 .frame(width: 4, height: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text(task.displayTitle).lineLimit(1)
                 Text([task.milestone?.title ?? "", Fmt.minutes(task.suggestedBlockMinutes)]
                     .filter { !$0.isEmpty }
                     .joined(separator: " · "))
-                    .font(.caption)
+                    .font(.appCallout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }

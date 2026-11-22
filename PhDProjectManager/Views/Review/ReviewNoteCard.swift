@@ -2,12 +2,12 @@ import SwiftUI
 import SwiftData
 import AppKit
 
-/// 统计页底部的回顾笔记：每个周期一条，自动保存，可跳转到往期笔记。
-/// 父视图应以周期作为 .id，切换周期时重建本视图（onDisappear 会保存旧周期的内容）。
+/// Autosaved notes with navigation to previous reporting periods.
+/// Identify the view by period so pending edits are saved when switching.
 struct ReviewNoteCard: View {
     let period: StatsPeriod
     let interval: DateInterval
-    /// 插入"本期数据"时使用的摘要
+    /// Summary inserted for the current period.
     let summary: String
     var onSelectPeriod: (Date) -> Void
 
@@ -27,15 +27,15 @@ struct ReviewNoteCard: View {
     }
 
     var body: some View {
-        SectionCard(title: "回顾笔记") {
+        SectionCard(title: "Review Notes") {
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $text)
-                    .font(.body)
+                    .font(.appBody)
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 150)
                     .padding(6)
                 if text.isEmpty {
-                    Text("这\(period.title)做得好的、遇到的问题、下\(period.title)的重点……")
+                    Text("What went well this \(period.title)? What was difficult? What comes next?")
                         .foregroundStyle(.tertiary)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 6)
@@ -45,12 +45,12 @@ struct ReviewNoteCard: View {
             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
 
             HStack(spacing: 10) {
-                Button("插入模板") { insert(ReviewNoteStore.template(for: period)) }
-                Button("插入本期数据") { insert(summary) }
+                Button("Insert Template") { insert(ReviewNoteStore.template(for: period)) }
+                Button("Insert Summary") { insert(summary) }
                 Spacer()
                 if let note = current {
-                    Text("已保存 · \(Fmt.dayTime(note.updatedAt))")
-                        .font(.caption)
+                    Text("Saved · \(Fmt.dayTime(note.updatedAt))")
+                        .font(.appCallout)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -58,14 +58,14 @@ struct ReviewNoteCard: View {
 
             if !pastNotes.isEmpty {
                 Divider()
-                Text("往期笔记").font(.subheadline.weight(.semibold))
+                Text("Past Notes").font(.appSubheadline.weight(.semibold))
                 ForEach(pastNotes.prefix(5)) { note in
                     Button { onSelectPeriod(note.periodStart) } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(rangeTitle(for: note))
-                                .font(.callout.weight(.medium))
+                                .font(.appCallout.weight(.medium))
                             Text(preview(note.text))
-                                .font(.caption)
+                                .font(.appCallout)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
                         }
@@ -73,7 +73,7 @@ struct ReviewNoteCard: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("查看这一\(period.title)")
+                    .help("View this \(period.title)")
                 }
             }
         }
@@ -85,7 +85,7 @@ struct ReviewNoteCard: View {
         }
     }
 
-    // MARK: - 读写
+    // MARK: - Persistence
 
     private func load() {
         guard !loaded else { return }
@@ -93,7 +93,7 @@ struct ReviewNoteCard: View {
         loaded = true
     }
 
-    /// 停止输入 1 秒后保存，避免每次按键都写库
+    /// Save after one second of inactivity.
     private func scheduleSave() {
         guard loaded else { return }
         saveTask?.cancel()
@@ -118,7 +118,7 @@ struct ReviewNoteCard: View {
         }
     }
 
-    // MARK: - 显示
+    // MARK: - Display
 
     private func rangeTitle(for note: ReviewNote) -> String {
         let iv = period.interval(containing: note.periodStart)

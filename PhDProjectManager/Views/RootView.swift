@@ -4,11 +4,14 @@ import SwiftData
 struct RootView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var context
-    @Environment(\.openWindow) private var openWindow
 
     @Query(sort: \Project.sortIndex) private var projects: [Project]
     @Query(filter: #Predicate<TimeBlock> { $0.statusRaw == "planned" }) private var plannedBlocks: [TimeBlock]
 
+    @AppStorage(Keys.textSize) private var textSize = TextSize.large.rawValue
+    @State private var creatingProject = false
+    @State private var projectName = ""
+    @State private var abbreviation = ""
     @State private var projectPendingDeletion: Project?
 
     private var visibleProjects: [Project] { projects.filter { !$0.isArchived } }
@@ -23,38 +26,43 @@ struct RootView: View {
         NavigationSplitView {
             List(selection: $appState.selection) {
                 Section {
-                    Label("今日", systemImage: "sun.max")
+                    pageLabel("Today", systemImage: "sun.max")
                         .badge(awaitingCount)
                         .tag(SidebarItem.today)
-                    Label("日历", systemImage: "calendar")
+                    pageLabel("Calendar", systemImage: "calendar")
                         .tag(SidebarItem.calendar)
-                    Label("统计", systemImage: "chart.bar.xaxis")
+                    pageLabel("Statistics", systemImage: "chart.bar.xaxis")
                         .tag(SidebarItem.stats)
                 }
 
-                Section("项目") {
+                Section {
                     ForEach(visibleProjects) { project in
                         ProjectSidebarRow(project: project)
                             .tag(SidebarItem.project(project.persistentModelID))
                             .contextMenu {
-                                Button("删除项目…", role: .destructive) {
+                                Button("Delete Project…", role: .destructive) {
                                     projectPendingDeletion = project
                                 }
                             }
                     }
                     .onMove(perform: moveProjects)
+                } header: {
+                    Text("Projects").font(.appSidebarHeader)
                 }
             }
+            .font(.appSidebar)
+            .environment(\.sidebarRowSize, .large)
             .safeAreaInset(edge: .bottom) {
-                Button(action: addProject) {
-                    Label("新建项目", systemImage: "plus")
+                Button { creatingProject = true } label: {
+                    Label("New Project", systemImage: "plus")
+                        .font(.appSidebar)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.borderless)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
             }
-            .navigationSplitViewColumnWidth(min: 200, ideal: 230)
+            .navigationSplitViewColumnWidth(min: 220, ideal: 250)
         } detail: {
             detail
         }
@@ -64,24 +72,51 @@ struct RootView: View {
         .sheet(isPresented: $appState.showDailyReport) {
             DailyReportView()
         }
+        .sheet(isPresented: $creatingProject) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("New Project").font(.appTitle2.bold())
+                Form {
+                    TextField("Project name", text: $projectName).font(.appBody)
+                    TextField("Abbreviation", text: $abbreviation, prompt: Text("e.g. VRP")).font(.appBody)
+                }
+                HStack {
+                    Spacer()
+                    Button("Cancel") { creatingProject = false }.keyboardShortcut(.cancelAction)
+                    Button("Create", action: addProject)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(projectName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                                  abbreviation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(24)
+            .frame(width: 380)
+            .onDisappear { projectName = ""; abbreviation = "" }
+        }
         .confirmationDialog(
-            "删除项目「\(projectPendingDeletion?.title ?? "")」？",
+            "Delete project “\(projectPendingDeletion?.title ?? "")”?",
             isPresented: Binding(
                 get: { projectPendingDeletion != nil },
                 set: { if !$0 { projectPendingDeletion = nil } }
             ),
             titleVisibility: .visible
         ) {
-            Button("删除", role: .destructive) {
+            Button("Delete", role: .destructive) {
                 if let p = projectPendingDeletion { deleteProject(p) }
                 projectPendingDeletion = nil
             }
         } message: {
-            Text("项目下的所有里程碑、任务和时间块都会被删除，且无法恢复。")
+            Text("This permanently deletes the project and all of its milestones, tasks, and time blocks.")
         }
-        .onAppear {
-            appState.openMainWindow = { openWindow(id: "main") }
-            NotificationService.shared.tick()
+
+        .font(.appBody)
+        .id(textSize)   // fonts are read when views are built: rebuild when the setting changes
+    }
+
+    private func pageLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
+        Label {
+            Text(title).font(.appSidebarTitle)
+        } icon: {
+            Image(systemName: systemImage)
         }
     }
 
@@ -109,12 +144,16 @@ struct RootView: View {
     private func addProject() {
         let index = (projects.map(\.sortIndex).max() ?? -1) + 1
         let color = Palette.colors[index % Palette.colors.count]
-        let project = Project(title: "新项目", colorHex: color, sortIndex: index)
+        let title = projectName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let code = abbreviation.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, !code.isEmpty else { return }
+        let project = Project(title: title, abbreviation: code, colorHex: color, sortIndex: index)
         context.insert(project)
-        let milestone = Milestone(title: "里程碑 1", sortIndex: 0)
+        let milestone = Milestone(title: "Milestone 1", sortIndex: 0)
         context.insert(milestone)
         milestone.project = project
         try? context.save()
+        creatingProject = false
         appState.selection = .project(project.persistentModelID)
     }
 
@@ -141,14 +180,15 @@ private struct ProjectSidebarRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Circle()
-                .fill(Color(hex: project.colorHex))
+                .fill(Palette.color(project.colorHex))
                 .frame(width: 9, height: 9)
-            Text(project.title.isEmpty ? "未命名项目" : project.title)
+            Text(project.title.isEmpty ? "Untitled project" : project.title)
+                .font(.appSidebarTitle)
                 .lineLimit(1)
             Spacer(minLength: 4)
             if !project.allTasks.isEmpty {
                 Text("\(Int((project.progress * 100).rounded()))%")
-                    .font(.caption)
+                    .font(.appCallout)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }

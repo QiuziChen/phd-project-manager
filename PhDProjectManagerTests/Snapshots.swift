@@ -4,9 +4,10 @@ import SwiftUI
 import Testing
 @testable import PhDProjectManager
 
-/// 把统计页和桌面面板渲染成 PNG 以便目测布局。仅在设置了 SNAPSHOT_DIR 时运行：
+/// Render PNGs when SNAPSHOT_DIR is set.
 ///   TEST_RUNNER_SNAPSHOT_DIR=/path xcodebuild test ... -only-testing:PhDProjectManagerTests/Snapshots
 @MainActor
+@Suite(.serialized)
 struct Snapshots {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SNAPSHOT_DIR"] != nil))
     func renderStatsPage() throws {
@@ -42,16 +43,18 @@ struct Snapshots {
 
         for (name, scheme, appearance) in [("light", ColorScheme.light, NSAppearance.Name.aqua),
                                            ("dark", .dark, .darkAqua)] {
-            // 模拟壁纸 + 毛玻璃底（真实面板用 NSVisualEffectView，ImageRenderer 画不出来）
-            let view = DesktopPanelView()
+            // Simulate the wallpaper and material for ImageRenderer.
+            let view = HStack(spacing: DesktopWidget.gap) {
+                ForEach(DesktopWidget.allCases, id: \.self) { kind in
+                    let size = kind.size(in: CGRect(x: 0, y: 0, width: 1440, height: 900), unit: 170)
+                    DesktopPanelView(kind: kind)
+                        .frame(width: size.width, height: size.height)
+                        .background(scheme == .dark ? Color(white: 0.16) : Color(white: 0.97),
+                                    in: RoundedRectangle(cornerRadius: 16))
+                }
+            }
                 .environment(AppState.shared)
                 .modelContainer(container)
-                .frame(width: 340)
-                .fixedSize()
-                .background(
-                    RoundedRectangle(cornerRadius: 16)
-                        .fill(scheme == .dark ? Color(white: 0.16).opacity(0.85) : Color(white: 0.97).opacity(0.85))
-                )
                 .padding(30)
                 .background(LinearGradient(colors: [.indigo, .teal], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .environment(\.colorScheme, scheme)
@@ -63,6 +66,122 @@ struct Snapshots {
             }
             try write(image, to: dir.appendingPathComponent("panel-\(name).png"))
         }
+    }
+
+    @Test func menuBarAppReopensItsMainWindow() throws {
+        try #require(Persistence.isRunningTests)
+        #expect(Bundle.main.object(forInfoDictionaryKey: "LSUIElement") as? Bool == true)
+        let state = AppState()
+        state.selection = .calendar
+        state.bringToFront()
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue == "main" })
+        defer { window.close() }
+        #expect(window.isVisible)
+        window.close()
+        #expect(!window.isVisible)
+        state.bringToFront()
+        #expect(window.isVisible)
+    }
+
+    @Test func sidebarNavigationKeepsWindowLayout() async throws {
+        try #require(Persistence.isRunningTests)
+        let state = AppState()
+        let context = Persistence.container.mainContext
+        let project = Project(title: "Layout test", colorHex: Palette.colors[0], sortIndex: 0)
+        context.insert(project)
+        try context.save()
+        defer { context.delete(project); try? context.save() }
+        state.bringToFront()
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue == "main" && $0.isVisible })
+        defer { window.close() }
+        func splitView(in view: NSView) -> NSSplitView? {
+            if let split = view as? NSSplitView { return split }
+            return view.subviews.lazy.compactMap { splitView(in: $0) }.first
+        }
+        let root = try #require(window.contentView)
+        for width in [1180, 960] {
+            window.setContentSize(NSSize(width: width, height: 700))
+            try await Task.sleep(for: .milliseconds(350))
+            let split = try #require(splitView(in: root))
+            let sidebar = try #require(split.arrangedSubviews.first)
+            let close = try #require(window.standardWindowButton(.closeButton))
+            func geometry() -> [NSRect] {
+                [window.frame, window.contentLayoutRect, sidebar.convert(sidebar.bounds, to: nil), close.convert(close.bounds, to: nil)]
+            }
+            let initial = geometry()
+            for page: SidebarItem in [.calendar, .stats, .project(project.persistentModelID), .today] {
+                state.selection = page
+                var changed: [NSRect]?
+                for _ in 0..<24 {
+                    try await Task.sleep(for: .milliseconds(16))
+                    let current = geometry()
+                    if current != initial { changed = current }
+                }
+                #expect(changed == nil, "Width \(width), page \(page), initial \(initial), changed \(String(describing: changed))")
+            }
+        }
+    }
+
+    /// Capture the real main window (AppKit controls included) for each page.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SNAPSHOT_DIR"] != nil))
+    func renderMainWindow() async throws {
+        let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SNAPSHOT_DIR"]!)
+        let context = Persistence.container.mainContext
+        if try context.fetchCount(FetchDescriptor<Project>()) == 0 { seed(context) }
+        let state = AppState.shared
+        state.now = Date()
+        // Other tests create their own AppState and main window; capture only the shared one.
+        NSApp.windows.filter { $0.identifier?.rawValue == "main" }.forEach { $0.close() }
+        state.bringToFront()
+        let window = try #require(NSApp.windows.first { $0.identifier?.rawValue == "main" && $0.isVisible })
+        window.setContentSize(NSSize(width: 1180, height: 760))
+        let project = try #require(try context.fetch(FetchDescriptor<Project>(sortBy: [SortDescriptor(\.sortIndex)])).first)
+        let pages: [(String, SidebarItem)] = [("today", .today), ("calendar", .calendar),
+                                              ("stats", .stats), ("project", .project(project.persistentModelID))]
+        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            window.appearance = NSAppearance(named: appearance)
+            for (page, selection) in pages {
+                state.selection = selection
+                try await Task.sleep(nanoseconds: 700_000_000)
+                let view = try #require(window.contentView?.superview ?? window.contentView)
+                view.layoutSubtreeIfNeeded()
+                let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: rep)
+                let png = try #require(rep.representation(using: .png, properties: [:]))
+                try png.write(to: dir.appendingPathComponent("main-\(page)-\(name).png"))
+            }
+        }
+        // A tall window: the calendar should show more hours, not stretch ten of them.
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.setContentSize(NSSize(width: 1440, height: 1000))
+        state.selection = .today
+        try await Task.sleep(nanoseconds: 300_000_000)
+        state.selection = .calendar
+        try await Task.sleep(nanoseconds: 900_000_000)
+        let view = try #require(window.contentView?.superview ?? window.contentView)
+        view.layoutSubtreeIfNeeded()
+        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try #require(rep.representation(using: .png, properties: [:]))
+            .write(to: dir.appendingPathComponent("main-calendar-tall-dark.png"))
+        window.close()
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SNAPSHOT_DIR"] != nil))
+    func renderSettings() async throws {
+        let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SNAPSHOT_DIR"]!)
+        let root = SettingsView().environment(AppState.shared).modelContainer(Persistence.container)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: root))
+        window.styleMask = [.titled, .closable]
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.orderFrontRegardless()
+        defer { window.close() }
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let view = try #require(window.contentView?.superview ?? window.contentView)
+        view.layoutSubtreeIfNeeded()
+        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try #require(rep.representation(using: .png, properties: [:])).write(to: dir.appendingPathComponent("settings-dark.png"))
     }
 
     private func write(_ image: NSImage?, to url: URL) throws {
@@ -84,14 +203,14 @@ struct Snapshots {
             b.status = status
         }
         let specs: [(String, String, [(String, Int)])] = [
-            ("博士论文", Palette.colors[0], [("文献综述", 180), ("第二章实验", 240), ("整理图表", 90)]),
-            ("会议投稿", Palette.colors[1], [("改摘要", 60), ("补充实验", 180)]),
-            ("助教", Palette.colors[2], [("批改作业", 120)]),
+            ("Dissertation", Palette.colors[0], [("Literature review", 180), ("Chapter two experiments", 240), ("Prepare figures", 90)]),
+            ("Conference submission", Palette.colors[1], [("Revise abstract", 60), ("Additional experiments", 180)]),
+            ("Teaching", Palette.colors[2], [("Grade assignments", 120)]),
         ]
         var all: [TaskItem] = []
         for (i, (title, color, tasks)) in specs.enumerated() {
-            let p = Project(title: title, colorHex: color, sortIndex: i)
-            let m = Milestone(title: ["第二章初稿", "投稿截止", "期末"][i], sortIndex: 0)
+            let p = Project(title: title, abbreviation: ["PhD", "Conf", "TA"][i], colorHex: color, sortIndex: i)
+            let m = Milestone(title: ["Chapter two draft", "Submission deadline", "Finals"][i], sortIndex: 0)
             m.deadline = cal.date(byAdding: .day, value: [9, 2, 30][i], to: cal.startOfDay(for: Date()))
             context.insert(p); context.insert(m); m.project = p
             for (j, (t, est)) in tasks.enumerated() {
@@ -100,21 +219,21 @@ struct Snapshots {
                 all.append(task)
             }
         }
-        // 文献综述：周一按时完成
+        // Literature review completed on Monday.
         add(all[0], 0, 9, 3, .completed); all[0].completedAt = at(0, 12)
-        // 第二章实验：周二计划，延长两次，周四完成（拖延）
+        // Tuesday's experiment was extended twice and completed on Thursday.
         add(all[1], 1, 9, 2, .extended); add(all[1], 1, 14, 1, .extended, ext: true)
         add(all[1], 3, 9, 3, .completed, ext: true); all[1].completedAt = at(3, 12)
-        // 改摘要：周二完成
+        // Abstract completed on Tuesday.
         add(all[3], 1, 16, 1, .completed); all[3].completedAt = at(1, 16.5)
-        // 补充实验：周三、周五
+        // Additional experiments on Wednesday and Friday.
         add(all[4], 2, 10, 3, .extended); add(all[4], 4, 10, 2, .completed, ext: true); all[4].completedAt = at(4, 12)
-        // 批改作业：周五按时
+        // Assignments graded on time on Friday.
         add(all[5], 4, 14, 2, .completed); all[5].completedAt = at(4, 15.5)
-        // 整理图表：周六计划未确认，计划完成时间已过
+        // Saturday's figures are overdue and awaiting review.
         add(all[2], 5, 10, 1.5, .planned)
-        // 今天：一个进行中、一个稍后
-        let reading = TaskItem(title: "精读 Smith 2024", sortIndex: 9, estimatedMinutes: 120)
+        // One current and one upcoming block.
+        let reading = TaskItem(title: "Read Smith 2024", sortIndex: 9, estimatedMinutes: 120)
         context.insert(reading); reading.milestone = all[0].milestone
         let nowSlot = Date().roundedUp(toMinutes: 15).addingTimeInterval(-30 * 60)
         for (offset, hours) in [(0.0, 1.5), (2.5, 1.0)] {
@@ -122,9 +241,24 @@ struct Snapshots {
                               end: nowSlot.addingTimeInterval((offset + hours) * 3600))
             context.insert(b); b.task = reading
         }
-        // 上周的回顾笔记
+        // A project with several open tasks across two milestones.
+        let grant = Project(title: "Grant proposal", abbreviation: "NSF", colorHex: Palette.colors[3], sortIndex: 3)
+        context.insert(grant)
+        for (mi, (mTitle, tasks)) in [("Aims page", ["Draft specific aims", "Collect preliminary data", "Advisor feedback"]),
+                                      ("Budget", ["Equipment quotes", "Justification text"])].enumerated() {
+            let m = Milestone(title: mTitle, sortIndex: mi)
+            m.deadline = cal.date(byAdding: .day, value: mi == 0 ? 3 : 14, to: cal.startOfDay(for: Date()))
+            context.insert(m); m.project = grant
+            for (ti, title) in tasks.enumerated() {
+                let t = TaskItem(title: title, sortIndex: ti)
+                context.insert(t); t.milestone = m
+                if mi == 0 && ti == 0 { t.completedAt = Date() }
+                if mi == 0 && ti == 1 { t.manualDue = cal.date(byAdding: .day, value: 2, to: Date()) }
+            }
+        }
+        // Last week's review note.
         let lastWeek = StatsPeriod.week.interval(containing: at(-3, 12))
-        ReviewNoteStore.save("✅ 做得好的：文献综述按计划推进\n⚠️ 遇到的问题：实验环境配置花了一整天\n🎯 下周重点：第二章实验",
+        ReviewNoteStore.save("Highlights: Literature review on schedule\nChallenges: Experiment setup took a day\nNext week: Chapter two experiments",
                              for: .week, in: lastWeek, context: context)
         try? context.save()
     }

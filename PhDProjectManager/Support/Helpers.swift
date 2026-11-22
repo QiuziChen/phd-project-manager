@@ -2,18 +2,52 @@ import SwiftUI
 import AppKit
 
 enum Palette {
-    static let colors = ["#5B8DEF", "#E8735A", "#4CB782", "#B07CE8", "#E8B04B", "#4BB5C9", "#E86A9A", "#8A94A6"]
+    /// Project colors, stored as their light-mode step. This order passes the dataviz color-vision checks
+    /// in light and dark mode. Orange and red are left out: they mean "awaiting review" and "overdue".
+    static let colors = ["#2a78d6", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6"]
     static let neutral = "#8A94A6"
+
+    private static let darkSteps: [String: String] = [
+        "#2a78d6": "#3987e5", "#1baf7a": "#199e70", "#eda100": "#c98500",
+        "#e87ba4": "#d55181", "#008300": "#0ca30c", "#6250d6": "#9085e9",
+    ]
+
+    /// A project color that switches to its dark-mode step automatically.
+    static func color(_ hex: String) -> Color {
+        let key = hex.lowercased()
+        if let dark = darkSteps[key] { return Color(light: key, dark: dark) }
+        return Color(hex: hex)
+    }
+
+    /// Colors from the first palette, mapped to the nearest validated hue.
+    private static let legacy: [String: String] = [
+        "#5b8def": "#2a78d6", "#e8735a": "#e87ba4", "#4cb782": "#1baf7a", "#b07ce8": "#6250d6",
+        "#e8b04b": "#eda100", "#4bb5c9": "#1baf7a", "#e86a9a": "#e87ba4",
+    ]
+
+    /// New colors for projects in display order: palette colors are kept; anything else moves to its
+    /// nearest validated hue, or to the first unused palette color when that hue is already taken.
+    static func migrated(_ hexes: [String]) -> [String] {
+        var used = Set(hexes.map { $0.lowercased() }.filter { colors.contains($0) })
+        return hexes.map { hex in
+            let key = hex.lowercased()
+            if colors.contains(key) { return key }
+            var choice = legacy[key] ?? colors[0]
+            if used.contains(choice), let free = colors.first(where: { !used.contains($0) }) { choice = free }
+            used.insert(choice)
+            return choice
+        }
+    }
 }
 
-/// 图表配色：浅色 / 深色模式各自选定的色阶（已用 dataviz 校验脚本检查色盲区分度）
+/// Chart colors adapt to the system appearance.
 enum ChartPalette {
-    static let planned = Color(light: "#2a78d6", dark: "#3987e5")   // 蓝
-    static let actual = Color(light: "#1baf7a", dark: "#199e70")    // 青绿
+    static let planned = Color(light: "#2a78d6", dark: "#3987e5")   // Blue.
+    static let actual = Color(light: "#1baf7a", dark: "#199e70")    // Teal.
 }
 
 extension Color {
-    /// 随系统外观切换的颜色
+    /// Resolve colors against the system appearance.
     init(light: String, dark: String) {
         let lightColor = NSColor(Color(hex: light))
         let darkColor = NSColor(Color(hex: dark))
@@ -38,16 +72,16 @@ extension Color {
 }
 
 extension Calendar {
-    /// 周一为一周第一天
+    /// Weeks start on Monday.
     static var app: Calendar {
         var c = Calendar(identifier: .gregorian)
-        c.locale = Locale(identifier: "zh_CN")
+        c.locale = Locale(identifier: "en_US_POSIX")
         c.timeZone = .current
         c.firstWeekday = 2
         return c
     }
 
-    /// 两个日期相差的自然日数（to 晚于 from 为正）
+    /// Number of calendar days between dates.
     func daysBetween(_ from: Date, _ to: Date) -> Int {
         dateComponents([.day], from: startOfDay(for: from), to: startOfDay(for: to)).day ?? 0
     }
@@ -69,18 +103,23 @@ extension Date {
 enum Fmt {
     private static func formatter(_ format: String) -> DateFormatter {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
+        f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = format
         return f
     }
 
     private static let timeF = formatter("HH:mm")
-    private static let dayF = formatter("M月d日 EEE")
-    private static let dayTimeF = formatter("M月d日 HH:mm")
+    private static let dayF = formatter("EEE, MMM d")
+    private static let dayTimeF = formatter("MMM d, HH:mm")
     private static let weekdayF = formatter("EEE")
     private static let dayNumF = formatter("d")
-    private static let fullDayF = formatter("yyyy年M月d日 EEEE")
-    private static let monthDayF = formatter("M月d日")
+    private static let fullDayF = formatter("EEEE, MMMM d, yyyy")
+    private static let monthDayF = formatter("MMM d")
+
+    static func weekRange(starting start: Date) -> String {
+        let end = Calendar.app.date(byAdding: .day, value: 6, to: start) ?? start
+        return "\(monthDay(start)) – \(monthDay(end))"
+    }
 
     static func time(_ d: Date) -> String { timeF.string(from: d) }
     static func day(_ d: Date) -> String { dayF.string(from: d) }
@@ -90,7 +129,7 @@ enum Fmt {
     static func fullDay(_ d: Date) -> String { fullDayF.string(from: d) }
     static func monthDay(_ d: Date) -> String { monthDayF.string(from: d) }
 
-    /// 时间段：同一天 "14:00–15:30"，跨天 "11月22日 22:00 – 11月23日 01:00"
+    /// Include dates when an interval crosses midnight.
     static func range(_ s: Date, _ e: Date) -> String {
         if Calendar.app.isDate(s, inSameDayAs: e) {
             return "\(time(s))–\(time(e))"
@@ -100,12 +139,64 @@ enum Fmt {
 
     static func minutes(_ m: Int) -> String {
         let h = m / 60, r = m % 60
-        if h == 0 { return "\(r) 分钟" }
-        if r == 0 { return "\(h) 小时" }
-        return "\(h) 小时 \(r) 分"
+        if h == 0 { return "\(r) min" }
+        if r == 0 { return "\(h) hr" }
+        return "\(h) hr \(r) min"
     }
 
     static func duration(_ t: TimeInterval) -> String {
         minutes(Int((t / 60).rounded()))
     }
+}
+
+
+// MARK: - Type scale
+
+/// SwiftUI's dynamic type does not resize fonts on macOS, so the app scales its own type.
+enum TextSize: String, CaseIterable, Identifiable {
+    case standard, large, extraLarge
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .standard: return "Standard"
+        case .large: return "Large"
+        case .extraLarge: return "Extra Large"
+        }
+    }
+
+    var scale: CGFloat {
+        switch self {
+        case .standard: return 1.05
+        case .large: return 1.15
+        case .extraLarge: return 1.3
+        }
+    }
+
+    static var current: TextSize {
+        TextSize(rawValue: UserDefaults.standard.string(forKey: Keys.textSize) ?? "") ?? .large
+    }
+}
+
+extension Font {
+    /// A system font scaled by the Text Size setting. Base sizes are one point above macOS defaults.
+    static func app(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .system(size: (size * TextSize.current.scale).rounded(), weight: weight, design: design)
+    }
+
+    static var appLargeTitle: Font { .app(size: 28, weight: .bold) }
+    static var appTitle: Font { .app(size: 24) }
+    static var appTitle2: Font { .app(size: 19) }
+    static var appTitle3: Font { .app(size: 16) }
+    static var appHeadline: Font { .app(size: 14, weight: .semibold) }
+    static var appBody: Font { .app(size: 14) }
+    static var appCallout: Font { .app(size: 13) }
+    static var appSubheadline: Font { .app(size: 12) }
+    static var appFootnote: Font { .app(size: 11) }
+    static var appCaption: Font { .app(size: 11) }
+
+    /// Sidebar rows: the system sidebar style ignores the inherited font, so rows set it explicitly.
+    static var appSidebar: Font { .app(size: 15) }
+    static var appSidebarTitle: Font { .system(size: (17 * TextSize.current.scale).rounded() - 1) }
+    static var appSidebarHeader: Font { .app(size: 12, weight: .semibold) }
 }

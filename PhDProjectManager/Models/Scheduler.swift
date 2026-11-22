@@ -7,7 +7,7 @@ enum ExtendPreset {
     case custom(start: Date, minutes: Int)
 }
 
-/// 排期、完成、延长等核心业务操作
+/// Scheduling, completion, and extension operations.
 @MainActor
 enum Scheduler {
 
@@ -20,9 +20,9 @@ enum Scheduler {
         return block
     }
 
-    /// 标记完成。
-    /// - 响应某个时间块（通知、确认面板、待确认列表）：完成时间 = min(现在, 该块结束时间)，即视为按时。
-    /// - 直接勾选（不针对某个时间块）：完成时间 = 勾选时刻。
+    /// Mark a task complete.
+    /// A response records the earlier of the current time and the block's end.
+    /// Direct completion records the current time.
     static func complete(_ task: TaskItem, respondingTo block: TimeBlock? = nil, in context: ModelContext) {
         let now = Date()
         let completedAt = block.map { min(now, $0.end) } ?? now
@@ -38,7 +38,7 @@ enum Scheduler {
         NotificationService.shared.clearDelivered(for: task)
     }
 
-    /// 撤销完成：恢复完成时被确认的时间块，以及因提前完成而取消的时间块
+    /// Restore confirmed blocks and future blocks cancelled by early completion.
     static func uncomplete(_ task: TaskItem) {
         task.completedAt = nil
         for b in task.blocks where b.status == .completed || b.status == .cancelled {
@@ -47,7 +47,7 @@ enum Scheduler {
         }
     }
 
-    /// 延长：把当前块标记为"已延长"，并新增一个时间块
+    /// Mark the block extended and schedule its successor.
     @discardableResult
     static func extend(_ block: TimeBlock, preset: ExtendPreset, in context: ModelContext) -> TimeBlock? {
         guard let task = block.task else { return nil }
@@ -94,12 +94,35 @@ enum Scheduler {
         }
     }
 
-    static func delete(_ block: TimeBlock, in context: ModelContext) {
+    /// Keep start times and confirmed history when the project's estimate changes.
+    static func updateEstimate(_ task: TaskItem, minutes: Int) {
+        guard minutes != task.estimatedMinutes else { return }
+        task.estimatedMinutes = minutes
+        var remaining = Double(minutes) * 60
+        let originals = task.blocks.filter(\.countsAsPlanned)
+        for block in originals { remaining -= block.duration }
+        let editable = originals.filter(\.isEditable).sorted {
+            $0.start == $1.start ? $0.uid.uuidString > $1.uid.uuidString : $0.start > $1.start
+        }
+        // Apply the difference to the latest slots first. Keep at least 15 minutes per slot.
+        for block in editable {
+            guard remaining != 0 else { break }
+            let change = max(remaining, -max(0, block.duration - 15 * 60))
+            guard change != 0 else { continue }
+            block.end = block.end.addingTimeInterval(change)
+            remaining -= change
+            NotificationService.shared.clearDelivered(for: block)
+        }
+    }
+
+    static func unschedule(_ block: TimeBlock, in context: ModelContext) {
+        guard block.isEditable else { return }
         NotificationService.shared.clearDelivered(for: block)
+        block.task = nil
         context.delete(block)
     }
 
-    /// 保存并重新同步提醒
+    /// Save changes and reschedule reminders.
     static func commit(_ context: ModelContext) {
         try? context.save()
         NotificationService.shared.scheduleResync()

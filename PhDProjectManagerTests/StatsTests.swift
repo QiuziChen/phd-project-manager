@@ -10,15 +10,15 @@ struct StatsTests {
     let milestone: Milestone
     let project: Project
     let cal = Calendar.app
-    /// 固定的一周：2026-11-16（周一）起
+    /// Fixed week starting Monday, November 16, 2026.
     let week: DateInterval
     let nextWeek: DateInterval
 
     init() throws {
         container = try Persistence.makeInMemoryContainer()
         context = container.mainContext
-        project = Project(title: "论文", colorHex: Palette.colors[0], sortIndex: 0)
-        milestone = Milestone(title: "第一章", sortIndex: 0)
+        project = Project(title: "Thesis", colorHex: Palette.colors[0], sortIndex: 0)
+        milestone = Milestone(title: "Chapter One", sortIndex: 0)
         context.insert(project)
         context.insert(milestone)
         milestone.project = project
@@ -63,12 +63,12 @@ struct StatsTests {
     }
 
     @Test func onTimeLateAndHours() throws {
-        // 按时：周一 9–10 点完成
+        // Completed on Monday as scheduled.
         let a = task("A", estimate: 60)
         block(a, day: 0, hour: 9, status: .completed)
         a.completedAt = at(0, 10)
 
-        // 拖延：周二原计划，延长到周四才完成
+        // Scheduled for Tuesday and completed on Thursday after an extension.
         let b = task("B", estimate: 60)
         block(b, day: 1, hour: 9, status: .extended)
         block(b, day: 3, hour: 14, status: .completed, ext: true)
@@ -83,21 +83,21 @@ struct StatsTests {
         #expect(s.lateCompleted.map(\.title) == ["B"])
         #expect(s.averageDelayDays == 2)
         #expect(s.extensionCount == 1)
-        #expect(s.plannedTime == 2 * 3600)      // 延长块不计入计划
+        #expect(s.plannedTime == 2 * 3600)      // Exclude extensions from planned time.
         #expect(s.actualTime == 3 * 3600)
         #expect(s.days.count == 7)
         #expect(s.days[3].actual == 3600 && s.days[3].planned == 0)
-        #expect(abs((s.byProject.first?.actual ?? 0) - 3 * 3600) < 0.001)   // Date 相减有浮点误差
+        #expect(abs((s.byProject.first?.actual ?? 0) - 3 * 3600) < 0.001)   // Allow for floating-point differences in date arithmetic.
         #expect(s.byProject.first?.completedCount == 2)
-        // A 预计 1h 实际 1h；B 预计 1h 实际 2h → 总体偏差 +50%
+        // One task took its estimated hour, the other took two hours, for 50% total bias.
         #expect(s.estimateBias == 0.5)
         #expect(s.estimates.first?.task.title == "B")
     }
 
     @Test func blocksOutsidePeriodAreIgnored() throws {
         let t = task("C")
-        block(t, day: -1, hour: 9, status: .extended)   // 上周日
-        block(t, day: 7, hour: 9)                       // 下周一
+        block(t, day: -1, hour: 9, status: .extended)   // Previous Sunday.
+        block(t, day: 7, hour: 9)                       // Next Monday.
         let s = try stats(now: at(2, 12))
         #expect(s.plannedTime == 0)
         #expect(s.actualTime == 0)
@@ -105,16 +105,16 @@ struct StatsTests {
     }
 
     @Test func overdueAndUpcoming() throws {
-        let overdue = task("逾期")
+        let overdue = task("Overdue")
         overdue.manualDue = at(1, 18)
-        let upcoming = task("下周")
+        let upcoming = task("Next week")
         upcoming.manualDue = cal.date(byAdding: .day, value: 2, to: nextWeek.start)
-        let later = task("更晚")
+        let later = task("Later")
         later.manualDue = cal.date(byAdding: .day, value: 20, to: nextWeek.start)
 
         let s = try stats(now: at(3, 12))
-        #expect(s.overdueOpen.map(\.title) == ["逾期"])
-        #expect(s.upcoming.map(\.title) == ["下周"])
+        #expect(s.overdueOpen.map(\.title) == ["Overdue"])
+        #expect(s.upcoming.map(\.title) == ["Next week"])
     }
 
     @Test func emptyPeriodHasNoRates() throws {

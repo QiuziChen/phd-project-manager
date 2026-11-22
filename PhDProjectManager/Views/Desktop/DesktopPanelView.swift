@@ -1,341 +1,441 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
 
-/// 桌面面板内容：今日安排、本周用时、项目进度
+/// Content of one desktop widget. The window, backdrop and magnetic placement live in DesktopPanelController.
 struct DesktopPanelView: View {
-    /// 内容尺寸变化时回调，用于让窗口贴合内容
-    var onSizeChange: (CGSize) -> Void = { _ in }
-    /// 拖动面板（由窗口控制器移动窗口）
+    let kind: DesktopWidget
     var onDragChanged: () -> Void = {}
     var onDragEnded: () -> Void = {}
+    var onSnap: (PanelCorner) -> Void = { _ in }
 
     @Environment(AppState.self) private var appState
-
-    @Query(sort: \Project.sortIndex) private var projects: [Project]
-    @Query private var tasks: [TaskItem]
-    @Query(filter: #Predicate<TimeBlock> { $0.statusRaw != "cancelled" }, sort: \TimeBlock.start)
-    private var blocks: [TimeBlock]
-
-    @AppStorage(Keys.panelShowToday) private var showToday = true
-    @AppStorage(Keys.panelShowWeek) private var showWeek = true
-    @AppStorage(Keys.panelShowProjects) private var showProjects = true
-    @AppStorage(Keys.panelLayer) private var layerRaw = PanelLayer.aboveIcons.rawValue
-    @AppStorage(Keys.panelWidth) private var width = 340.0
-
-    private let cal = Calendar.app
-    private var now: Date { appState.now }
-    private var interactive: Bool { (PanelLayer(rawValue: layerRaw) ?? .aboveIcons).isInteractive }
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             header
-            if showToday { todaySection }
-            if showWeek { weekSection }
-            if showProjects { projectsSection }
+            content
         }
         .padding(18)
-        .frame(width: width, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .contentShape(Rectangle())
-        // 按住面板任意位置拖动（与点击时间块不冲突：移动超过 3pt 才算拖动）
+        // Like system widgets: click anywhere to open the app, drag anywhere to move.
+        // Buttons and time blocks inside handle their own clicks first.
+        .onTapGesture { openApp() }
         .simultaneousGesture(
-            DragGesture(minimumDistance: 3, coordinateSpace: .global)
+            DragGesture(minimumDistance: 4, coordinateSpace: .global)
                 .onChanged { _ in onDragChanged() }
                 .onEnded { _ in onDragEnded() }
         )
-        .contextMenu { panelMenu }
-        // 直接在 GeometryReader 里上报尺寸（PreferenceKey 经过 contextMenu 等修饰后收不到真实值）
-        .background(GeometryReader { geo in
-            Color.clear
-                .onAppear { onSizeChange(geo.size) }
-                .onChange(of: geo.size) { _, size in onSizeChange(size) }
-        })
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .contextMenu { menuItems }
     }
 
-    // MARK: - 右键菜单
-
-    @ViewBuilder
-    private var panelMenu: some View {
-        Button("打开主窗口") { appState.bringToFront() }
-        Menu("贴靠到") {
-            ForEach(PanelCorner.allCases) { corner in
-                Button(corner.title) { DesktopPanelController.shared.snap(to: corner) }
-            }
-        }
-        Divider()
-        Button("桌面面板设置…") { DesktopPanelController.shared.openSettings() }
-        Button("隐藏桌面面板") { DesktopPanelController.shared.hide() }
-    }
-
-    // MARK: - 头部
-
-    private var awaitingCount: Int {
-        blocks.filter { $0.isAwaiting(at: now) }.count
-    }
+    // MARK: Header
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(Fmt.monthDay(now) + " " + Fmt.weekday(now))
-                    .font(.title2.weight(.semibold))
-                Text("PhD 项目管理")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            if awaitingCount > 0 {
-                Label("\(awaitingCount) 待确认", systemImage: "exclamationmark.circle.fill")
-                    .font(.caption.weight(.medium))
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(kind.title)
+                .font(.system(size: 22, weight: .bold))
+            Text(subtitle)
+                .font(.system(size: 14))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            if kind == .today, appState.awaitingCount > 0 {
+                Label("\(appState.awaitingCount)", systemImage: "exclamationmark.circle.fill")
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.orange)
+                    .help("Blocks awaiting review")
             }
-            if interactive {
-                Button { appState.bringToFront() } label: {
-                    Image(systemName: "arrow.up.forward.app")
-                }
-                .buttonStyle(.borderless)
-                .help("打开主窗口")
+            Menu { menuItems } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 20)
             }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
         }
     }
 
-    // MARK: - 今日
-
-    private var todayBlocks: [TimeBlock] {
-        blocks.filter { cal.isDate($0.start, inSameDayAs: now) }
+    private var subtitle: String {
+        switch kind {
+        case .week: return Fmt.weekRange(starting: Calendar.app.startOfWeek(for: appState.now))
+        case .today: return Fmt.day(appState.now)
+        case .projects: return "In progress"
+        }
     }
 
-    private var todaySection: some View {
-        PanelSection(title: "今日") {
-            let list = todayBlocks
-            if list.isEmpty {
-                Text("今天还没有安排").font(.callout).foregroundStyle(.secondary)
-            } else {
-                ForEach(list.prefix(8)) { block in
-                    PanelBlockRow(block: block, now: now)
-                        .contentShape(Rectangle())
-                        .onTapGesture { confirm(block) }
-                        .allowsHitTesting(interactive)
-                }
-                if list.count > 8 {
-                    Text("还有 \(list.count - 8) 个时间块").font(.caption).foregroundStyle(.secondary)
-                }
+    @ViewBuilder
+    private var menuItems: some View {
+        Button("Open Main Window") { appState.bringToFront() }
+        Menu("Snap to Corner") {
+            ForEach(PanelCorner.allCases) { corner in
+                Button(corner.title) { onSnap(corner) }
             }
         }
+        Button("Widget Settings…") {
+            NSApp.activate()
+            openSettings()
+        }
+        Divider()
+        Button("Hide \(kind.title)") { UserDefaults.standard.set(false, forKey: kind.visibilityKey) }
     }
 
-    private func confirm(_ block: TimeBlock) {
-        guard interactive, block.isEditable else {
-            appState.bringToFront()
-            return
+    private func openApp() {
+        switch kind {
+        case .week: appState.selection = .calendar
+        case .today: appState.selection = .today
+        case .projects: break
         }
-        appState.selection = .today
-        appState.confirmingBlock = block
         appState.bringToFront()
     }
 
-    // MARK: - 本周
+    // MARK: Content
 
-    private var weekStats: PeriodStats {
-        let week = StatsPeriod.week.interval(containing: now)
-        let next = StatsPeriod.week.interval(containing: StatsPeriod.week.shift(now, by: 1))
-        return PeriodStats(tasks: tasks, blocks: blocks, interval: week, next: next, now: now)
+    @ViewBuilder
+    private var content: some View {
+        switch kind {
+        case .week: WeekWidgetContent()
+        case .today: TodayWidgetContent()
+        case .projects: ProjectsWidgetContent()
+        }
+    }
+}
+
+// MARK: - Week
+
+struct WeekWidgetContent: View {
+    @Environment(AppState.self) private var appState
+    @Query(filter: #Predicate<TimeBlock> { $0.statusRaw != "cancelled" }, sort: \TimeBlock.start)
+    private var blocks: [TimeBlock]
+
+    var body: some View {
+        let weekStart = Calendar.app.startOfWeek(for: appState.now)
+        WeekTimeline(weekStart: weekStart, editable: false,
+                     visibleHours: Self.focusedHours(blocks: blocks, weekStart: weekStart))
     }
 
-    private var weekSection: some View {
-        let stats = weekStats
-        let maxHours = max(1, stats.days.map { max($0.planned, $0.actual) }.max() ?? 0)
-        return PanelSection(title: "本周") {
-            HStack(spacing: 12) {
-                Text("完成 \(stats.completed.count) 项")
-                if let rate = stats.onTimeRate {
-                    Text("按时 \(Int((rate * 100).rounded()))%")
-                }
-                Spacer()
-                LegendDot(color: ChartPalette.planned, title: "计划")
-                LegendDot(color: ChartPalette.actual, title: "实际")
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+    /// Hours worth showing: at least 08–20, widened to fit this week's blocks.
+    static func focusedHours(blocks: [TimeBlock], weekStart: Date, calendar cal: Calendar = .app) -> Range<Int> {
+        guard let weekEnd = cal.date(byAdding: .day, value: 7, to: weekStart) else { return 0..<24 }
+        var low = 8, high = 20
+        for block in blocks where block.start < weekEnd && block.end > weekStart {
+            guard cal.isDate(block.start, inSameDayAs: block.end) else { return 0..<24 }
+            low = min(low, cal.component(.hour, from: block.start))
+            let end = cal.dateComponents([.hour, .minute], from: block.end)
+            high = max(high, (end.hour ?? 0) + ((end.minute ?? 0) > 0 ? 1 : 0))
+        }
+        return max(0, low)..<min(24, max(high, low + 1))
+    }
+}
 
-            VStack(spacing: 5) {
-                ForEach(stats.days) { day in
-                    WeekDayRow(day: day, maxValue: maxHours, isToday: cal.isDate(day.day, inSameDayAs: now))
-                }
+// MARK: - Today
+
+private struct TodayWidgetContent: View {
+    @Environment(AppState.self) private var appState
+    @Query(filter: #Predicate<TimeBlock> { $0.statusRaw != "cancelled" }, sort: \TimeBlock.start)
+    private var blocks: [TimeBlock]
+
+    var body: some View {
+        let today = blocks.filter { $0.overlaps(day: appState.now) }
+        if today.isEmpty {
+            WidgetEmptyState(symbol: "sun.max", text: "Nothing scheduled today")
+        } else {
+            ViewThatFits(in: .vertical) {
+                rows(today).fixedSize(horizontal: false, vertical: true)
+                ScrollView { rows(today) }.scrollIndicators(.never)
             }
         }
     }
 
-    // MARK: - 项目
-
-    private var activeProjects: [Project] {
-        projects.filter { !$0.isArchived && !($0.progress >= 1 && !$0.allTasks.isEmpty) }
-    }
-
-    private var projectsSection: some View {
-        PanelSection(title: "项目") {
-            let list = activeProjects
-            if list.isEmpty {
-                Text("还没有进行中的项目").font(.callout).foregroundStyle(.secondary)
-            } else {
-                ForEach(list.prefix(6)) { project in
-                    PanelProjectRow(project: project, now: now)
+    private func rows(_ today: [TimeBlock]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(today) { block in
+                Button { appState.openBlock(block) } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        Capsule()
+                            .fill(Palette.color(block.colorHex))
+                            .frame(width: 4)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(Fmt.range(block.start, block.end))
+                                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                BlockStatusLabel(block: block, now: appState.now)
+                            }
+                            Text(block.displayTitle)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(block.status == .completed ? .secondary : .primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.vertical, 9)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help("Review this block")
+                if block.uid != today.last?.uid { Divider().opacity(0.6) }
             }
         }
     }
 }
 
-// MARK: - 组件
+// MARK: - Projects
 
-private struct PanelSection<Content: View>: View {
-    let title: String
-    @ViewBuilder var content: Content
+private struct ProjectsWidgetContent: View {
+    @Environment(AppState.self) private var appState
+    @Query(sort: \Project.sortIndex) private var projects: [Project]
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-            content
-        }
+    private var active: [Project] {
+        projects.filter { !$0.isArchived && !(!$0.allTasks.isEmpty && $0.progress >= 1) }
     }
-}
-
-private struct LegendDot: View {
-    let color: Color
-    let title: String
 
     var body: some View {
-        HStack(spacing: 4) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8)
-            Text(title)
-        }
-    }
-}
-
-private struct PanelBlockRow: View {
-    let block: TimeBlock
-    let now: Date
-
-    var body: some View {
-        let running = block.isRunning(at: now)
-        HStack(spacing: 8) {
-            Text(Fmt.time(block.start))
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 42, alignment: .leading)
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(Color(hex: block.colorHex))
-                .frame(width: 3, height: 18)
-            Text(block.task?.displayTitle ?? "（已删除任务）")
-                .font(.callout.weight(running ? .semibold : .regular))
-                .strikethrough(block.status == .completed)
-                .foregroundStyle(block.status == .planned ? .primary : .secondary)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            statusIcon(running: running)
+        let list = active
+        if list.isEmpty {
+            WidgetEmptyState(symbol: "folder", text: "No projects in progress")
+        } else {
+            // Richest layout that fits: every task grouped by milestone, then the most urgent open
+            // tasks per project, then a scrolling list.
+            ViewThatFits(in: .vertical) {
+                grid(list, taskLimit: .max, detailed: true)
+                grid(list, taskLimit: 6)
+                grid(list, taskLimit: 4)
+                grid(list, taskLimit: 2)
+                ScrollView { grid(list, taskLimit: 4) }.scrollIndicators(.never)
+            }
         }
     }
 
     @ViewBuilder
-    private func statusIcon(running: Bool) -> some View {
-        if block.isAwaiting(at: now) {
-            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange).help("待确认")
-        } else if block.status == .completed {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).help("已完成")
-        } else if block.status == .extended {
-            Image(systemName: "arrow.uturn.right.circle").foregroundStyle(.purple).help("已延长")
-        } else if running {
-            Text("进行中").font(.caption2.weight(.medium)).foregroundStyle(.blue)
+    private func grid(_ list: [Project], taskLimit: Int, detailed: Bool = false) -> some View {
+        if list.count == 1, let only = list.first {
+            ProjectCard(project: only, taskLimit: taskLimit == .max ? .max : taskLimit + 4,
+                        now: appState.now, detailed: detailed)
+        } else {
+            twoColumns(list, taskLimit: taskLimit, detailed: detailed)
+        }
+    }
+
+    private func twoColumns(_ list: [Project], taskLimit: Int, detailed: Bool) -> some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 10) {
+            ForEach(Array(stride(from: 0, to: list.count, by: 2)), id: \.self) { i in
+                GridRow(alignment: .top) {
+                    ProjectCard(project: list[i], taskLimit: taskLimit, now: appState.now, detailed: detailed)
+                    if i + 1 < list.count {
+                        ProjectCard(project: list[i + 1], taskLimit: taskLimit, now: appState.now, detailed: detailed)
+                    } else {
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    }
+                }
+            }
         }
     }
 }
 
-private struct WeekDayRow: View {
-    let day: DayHours
-    let maxValue: TimeInterval
-    let isToday: Bool
+struct ProjectCard: View {
+    let project: Project
+    let taskLimit: Int
+    let now: Date
+    /// Every task, grouped by milestone (completed ones dimmed at the end of each group).
+    var detailed = false
+
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        let tasks = Self.ordered(project.allTasks.filter { !$0.isCompleted }, now: now)
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                appState.selection = .project(project.persistentModelID)
+                appState.bringToFront()
+            } label: {
+                header
+            }
+            .buttonStyle(.plain)
+            .help("Open \(project.title)")
+
+            if detailed {
+                milestoneGroups
+            } else if tasks.isEmpty {
+                Text("No open tasks")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(tasks.prefix(taskLimit)) { task in
+                        WidgetTaskRow(task: task, now: now)
+                    }
+                }
+                if tasks.count > taskLimit {
+                    Text("+\(tasks.count - taskLimit) more")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 26)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var milestoneGroups: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(project.sortedMilestones.filter { !$0.tasks.isEmpty }) { milestone in
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Text(milestone.title.isEmpty ? "Milestone" : milestone.title)
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                        if let deadline = milestone.deadline {
+                            Text(Fmt.monthDay(deadline))
+                                .font(.system(size: 11).monospacedDigit())
+                        }
+                        Spacer(minLength: 4)
+                        Text("\(milestone.completedTaskCount)/\(milestone.tasks.count)")
+                            .font(.system(size: 11).monospacedDigit())
+                    }
+                    .foregroundStyle(.secondary)
+                    let open = Self.ordered(milestone.tasks.filter { !$0.isCompleted }, now: now)
+                    let done = milestone.sortedTasks.filter(\.isCompleted)
+                    ForEach(open + done) { task in
+                        WidgetTaskRow(task: task, now: now)
+                    }
+                }
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 10) {
+            ProgressRing(progress: project.progress, color: Palette.color(project.colorHex))
+                .frame(width: 30, height: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(project.title.isEmpty ? "Untitled project" : project.title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1)
+                milestoneLine
+            }
+            Spacer(minLength: 4)
+            Text("\(project.completedTaskCount)/\(project.allTasks.count)")
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var milestoneLine: some View {
+        if let milestone = project.nextMilestone, let deadline = milestone.deadline {
+            let days = Calendar.app.daysBetween(now, deadline)
+            HStack(spacing: 4) {
+                Image(systemName: "flag.fill").font(.system(size: 9))
+                Text(milestone.title.isEmpty ? "Milestone" : milestone.title).lineLimit(1)
+                Text("· \(Self.dueText(days))")
+                    .foregroundStyle(days <= 3 ? Color.orange : Color.secondary)
+                    .fixedSize()
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+        } else if !project.abbreviation.isEmpty {
+            Text(project.abbreviation)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    static func dueText(_ days: Int) -> String {
+        if days < 0 { return "\(-days)d overdue" }
+        if days == 0 { return "due today" }
+        return "\(days)d left"
+    }
+
+    /// Awaiting review first, then the next scheduled block, then the planned due date, then list order.
+    static func ordered(_ tasks: [TaskItem], now: Date) -> [TaskItem] {
+        func rank(_ t: TaskItem) -> (Int, Date, Int) {
+            if t.state(at: now) == .awaiting { return (0, .distantPast, t.sortIndex) }
+            if let next = WidgetTaskRow.nextBlock(of: t, now: now) { return (1, next.start, t.sortIndex) }
+            if let due = t.plannedDue { return (2, due, t.sortIndex) }
+            return (3, .distantFuture, t.sortIndex)
+        }
+        return tasks.sorted { rank($0) < rank($1) }
+    }
+}
+
+struct WidgetTaskRow: View {
+    let task: TaskItem
+    let now: Date
+
+    @Environment(\.modelContext) private var context
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(Fmt.weekday(day.day))
-                .font(.caption.weight(isToday ? .bold : .regular))
-                .foregroundStyle(isToday ? .primary : .secondary)
-                .frame(width: 28, alignment: .leading)
-            GeometryReader { geo in
-                VStack(alignment: .leading, spacing: 2) {
-                    bar(day.planned, ChartPalette.planned, geo.size.width)
-                    bar(day.actual, ChartPalette.actual, geo.size.width)
+            Button {
+                if task.isCompleted {
+                    Scheduler.uncomplete(task)
+                } else {
+                    Scheduler.complete(task, in: context)
                 }
-                .frame(maxHeight: .infinity)
+                Scheduler.commit(context)
+            } label: {
+                Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 15))
+                    .foregroundStyle(task.isCompleted ? Color.green : Color.secondary)
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
             }
-            .frame(height: 12)
-            // 与图例、条形顺序一致：计划 / 实际
-            Text(day.planned + day.actual > 0 ? "\(hours(day.planned)) / \(hours(day.actual))" : "")
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 64, alignment: .trailing)
+            .buttonStyle(.plain)
+            .help(task.isCompleted ? "Mark incomplete" : "Mark complete")
+
+            Text(task.displayTitle)
+                .font(.system(size: 13))
+                .foregroundStyle(task.isCompleted ? .secondary : .primary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            trailing
         }
     }
 
-    private func bar(_ value: TimeInterval, _ color: Color, _ total: CGFloat) -> some View {
-        Capsule()
-            .fill(color)
-            .frame(width: value > 0 ? max(4, total * value / maxValue) : 0, height: 5)
+    @ViewBuilder
+    private var trailing: some View {
+        if task.isCompleted {
+            EmptyView()
+        } else if task.state(at: now) == .awaiting {
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.system(size: 12))
+                .foregroundStyle(.orange)
+                .help("Awaiting review")
+        } else if let next = Self.nextBlock(of: task, now: now) {
+            Text(Calendar.app.isDate(next.start, inSameDayAs: now)
+                 ? Fmt.time(next.start) : "\(Fmt.weekday(next.start)) \(Fmt.time(next.start))")
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundStyle(next.isRunning(at: now) ? Color.blue : Color.secondary)
+        } else if let due = task.plannedDue {
+            Text(Fmt.monthDay(due))
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(due < now ? Color.orange : Color.secondary)
+        }
     }
 
-    private func hours(_ t: TimeInterval) -> String {
-        let h = t / 3600
-        return h == h.rounded() ? "\(Int(h))h" : String(format: "%.1fh", h)
+    static func nextBlock(of task: TaskItem, now: Date) -> TimeBlock? {
+        task.blocks
+            .filter { $0.status == .planned && $0.end > now }
+            .min { $0.start < $1.start }
     }
 }
 
-private struct PanelProjectRow: View {
-    let project: Project
-    let now: Date
+private struct WidgetEmptyState: View {
+    let symbol: String
+    let text: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Circle().fill(Color(hex: project.colorHex)).frame(width: 8, height: 8)
-                Text(project.title.isEmpty ? "未命名项目" : project.title)
-                    .font(.callout.weight(.medium))
-                    .lineLimit(1)
-                Spacer()
-                Text("\(project.completedTaskCount)/\(project.allTasks.count)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.primary.opacity(0.1))
-                    Capsule()
-                        .fill(Color(hex: project.colorHex))
-                        .frame(width: project.progress > 0 ? max(5, geo.size.width * project.progress) : 0)
-                }
-            }
-            .frame(height: 5)
-            if let milestone = project.nextMilestone, let deadline = milestone.deadline {
-                let days = Calendar.app.daysBetween(now, deadline)
-                HStack(spacing: 4) {
-                    Image(systemName: "flag.fill")
-                    Text(milestone.title.isEmpty ? "未命名里程碑" : milestone.title).lineLimit(1)
-                    Text("· \(Fmt.monthDay(deadline))")
-                    Spacer()
-                    Text(dueText(days))
-                        .foregroundStyle(days <= 3 ? Color.orange : Color.secondary)
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
+        VStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 26)).foregroundStyle(.tertiary)
+            Text(text).font(.system(size: 14)).foregroundStyle(.secondary)
         }
-    }
-
-    private func dueText(_ days: Int) -> String {
-        if days < 0 { return "逾期 \(-days) 天" }
-        if days == 0 { return "今天截止" }
-        return "还剩 \(days) 天"
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
