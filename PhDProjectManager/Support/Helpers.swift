@@ -47,6 +47,11 @@ extension Calendar {
         return c
     }
 
+    /// 两个日期相差的自然日数（to 晚于 from 为正）
+    func daysBetween(_ from: Date, _ to: Date) -> Int {
+        dateComponents([.day], from: startOfDay(for: from), to: startOfDay(for: to)).day ?? 0
+    }
+
     func startOfWeek(for date: Date) -> Date {
         let comps = dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)
         return self.date(from: comps) ?? startOfDay(for: date)

@@ -4,10 +4,10 @@ import SwiftUI
 import Testing
 @testable import PhDProjectManager
 
-/// 把统计页渲染成 PNG 以便目测布局。仅在设置了 SNAPSHOT_DIR 时运行：
-///   TEST_RUNNER_SNAPSHOT_DIR=/path xcodebuild test ... -only-testing:PhDProjectManagerTests/StatsSnapshot
+/// 把统计页和桌面面板渲染成 PNG 以便目测布局。仅在设置了 SNAPSHOT_DIR 时运行：
+///   TEST_RUNNER_SNAPSHOT_DIR=/path xcodebuild test ... -only-testing:PhDProjectManagerTests/Snapshots
 @MainActor
-struct StatsSnapshot {
+struct Snapshots {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SNAPSHOT_DIR"] != nil))
     func renderStatsPage() throws {
         let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SNAPSHOT_DIR"]!)
@@ -29,10 +29,46 @@ struct StatsSnapshot {
             NSAppearance(named: appearance)!.performAsCurrentDrawingAppearance {
                 image = renderer.nsImage
             }
-            let tiff = try #require(image?.tiffRepresentation)
-            let png = try #require(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
-            try png.write(to: dir.appendingPathComponent("stats-\(name).png"))
+            try write(image, to: dir.appendingPathComponent("stats-\(name).png"))
         }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SNAPSHOT_DIR"] != nil))
+    func renderDesktopPanel() throws {
+        let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SNAPSHOT_DIR"]!)
+        let container = try Persistence.makeInMemoryContainer()
+        seed(container.mainContext)
+        AppState.shared.now = Date()
+
+        for (name, scheme, appearance) in [("light", ColorScheme.light, NSAppearance.Name.aqua),
+                                           ("dark", .dark, .darkAqua)] {
+            // 模拟壁纸 + 毛玻璃底（真实面板用 NSVisualEffectView，ImageRenderer 画不出来）
+            let view = DesktopPanelView()
+                .environment(AppState.shared)
+                .modelContainer(container)
+                .frame(width: 340)
+                .fixedSize()
+                .background(
+                    RoundedRectangle(cornerRadius: 16)
+                        .fill(scheme == .dark ? Color(white: 0.16).opacity(0.85) : Color(white: 0.97).opacity(0.85))
+                )
+                .padding(30)
+                .background(LinearGradient(colors: [.indigo, .teal], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            var image: NSImage?
+            NSAppearance(named: appearance)!.performAsCurrentDrawingAppearance {
+                image = renderer.nsImage
+            }
+            try write(image, to: dir.appendingPathComponent("panel-\(name).png"))
+        }
+    }
+
+    private func write(_ image: NSImage?, to url: URL) throws {
+        let tiff = try #require(image?.tiffRepresentation)
+        let png = try #require(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
+        try png.write(to: url)
     }
 
     private func seed(_ context: ModelContext) {
@@ -55,7 +91,8 @@ struct StatsSnapshot {
         var all: [TaskItem] = []
         for (i, (title, color, tasks)) in specs.enumerated() {
             let p = Project(title: title, colorHex: color, sortIndex: i)
-            let m = Milestone(title: "里程碑 1", sortIndex: 0)
+            let m = Milestone(title: ["第二章初稿", "投稿截止", "期末"][i], sortIndex: 0)
+            m.deadline = cal.date(byAdding: .day, value: [9, 2, 30][i], to: cal.startOfDay(for: Date()))
             context.insert(p); context.insert(m); m.project = p
             for (j, (t, est)) in tasks.enumerated() {
                 let task = TaskItem(title: t, sortIndex: j, estimatedMinutes: est)
@@ -76,6 +113,15 @@ struct StatsSnapshot {
         add(all[5], 4, 14, 2, .completed); all[5].completedAt = at(4, 15.5)
         // 整理图表：周六计划未确认，计划完成时间已过
         add(all[2], 5, 10, 1.5, .planned)
+        // 今天：一个进行中、一个稍后
+        let reading = TaskItem(title: "精读 Smith 2024", sortIndex: 9, estimatedMinutes: 120)
+        context.insert(reading); reading.milestone = all[0].milestone
+        let nowSlot = Date().roundedUp(toMinutes: 15).addingTimeInterval(-30 * 60)
+        for (offset, hours) in [(0.0, 1.5), (2.5, 1.0)] {
+            let b = TimeBlock(start: nowSlot.addingTimeInterval(offset * 3600),
+                              end: nowSlot.addingTimeInterval((offset + hours) * 3600))
+            context.insert(b); b.task = reading
+        }
         try? context.save()
     }
 }

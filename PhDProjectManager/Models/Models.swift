@@ -39,6 +39,13 @@ final class Project {
         let total = allTasks.count
         return total == 0 ? 0 : Double(completedTaskCount) / Double(total)
     }
+
+    /// 最近的未完成且设了截止日期的里程碑
+    var nextMilestone: Milestone? {
+        sortedMilestones
+            .filter { $0.deadline != nil && !$0.isFinished }
+            .min { ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture) }
+    }
 }
 
 // MARK: - 里程碑
@@ -70,6 +77,9 @@ final class Milestone {
     var progress: Double {
         tasks.isEmpty ? 0 : Double(completedTaskCount) / Double(tasks.count)
     }
+
+    /// 有任务且全部完成
+    var isFinished: Bool { !tasks.isEmpty && completedTaskCount == tasks.count }
 }
 
 // MARK: - 子任务

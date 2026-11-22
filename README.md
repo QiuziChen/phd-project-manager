@@ -17,7 +17,7 @@ xcodebuild test -project PhDProjectManager.xcodeproj -scheme PhDProjectManager -
 ```
 
 作为测试宿主运行时，App 使用内存数据库且不登记通知，不会动到真实数据。
-统计页截图（目测布局用）：设置 `TEST_RUNNER_SNAPSHOT_DIR=<目录>` 并加 `-only-testing:PhDProjectManagerTests/StatsSnapshot`。
+统计页和桌面面板截图（目测布局用）：设置 `TEST_RUNNER_SNAPSHOT_DIR=<目录>` 并加 `-only-testing:PhDProjectManagerTests/Snapshots`。
 
 ## 当前进度
 
@@ -29,7 +29,8 @@ xcodebuild test -project PhDProjectManager.xcodeproj -scheme PhDProjectManager -
 - [x] 每日汇报（默认 18:00，可在 设置 中修改；⇧⌘R 随时打开）
 - [x] 统计页与每周 / 每月回顾：完成数、按时完成率、计划与实际用时（每日柱状图，悬停查看）、各项目用时、估时准确度、拖延 / 逾期 / 下期到期列表
 - [x] 单元测试（Swift Testing）：排期、完成、延长、统计计算
-- [ ] 桌面壁纸层面板（项目 / 本周 / 今日）
+- [x] 桌面面板（今日 / 本周 / 项目）：贴在壁纸层，所有桌面空间可见；可在 设置 中调整内容、位置、层级、宽度、透明度；⇧⌘D 开关
+- [x] 登录时自动启动（设置 → 通用）
 - [ ] 回顾笔记（每周写几句总结，需新增数据模型）
 
 ## 规则说明
@@ -48,6 +49,7 @@ PhDProjectManager/
   App/          入口、全局状态、数据库
   Models/       SwiftData 模型、Scheduler（完成/延长/排期等业务逻辑）
   Services/     NotificationService（提醒、通知按钮响应、Dock 角标）
+                DesktopPanelController（桌面面板窗口：层级、位置、显示/隐藏）
   Support/      颜色、日期格式等工具
-  Views/        主窗口、项目详情、任务编辑、日历、今日、每日汇报、设置
+  Views/        主窗口、项目详情、任务编辑、日历、今日、每日汇报、统计、桌面面板、设置
 ```

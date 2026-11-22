@@ -5,11 +5,20 @@ import SwiftData
 struct PhDProjectManagerApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var appState = AppState.shared
+    @AppStorage(Keys.panelEnabled) private var panelEnabled = true
 
     init() {
         UserDefaults.standard.register(defaults: [
             Keys.reportHour: 18,
             Keys.reportMinute: 0,
+            Keys.panelEnabled: true,
+            Keys.panelShowToday: true,
+            Keys.panelShowWeek: true,
+            Keys.panelShowProjects: true,
+            Keys.panelCorner: PanelCorner.topRight.rawValue,
+            Keys.panelLayer: PanelLayer.wallpaper.rawValue,
+            Keys.panelOpacity: 0.85,
+            Keys.panelWidth: 340.0,
         ])
     }
 
@@ -25,6 +34,8 @@ struct PhDProjectManagerApp: App {
             CommandGroup(after: .newItem) {
                 Button("每日汇报") { appState.showDailyReport = true }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
+                Toggle("显示桌面面板", isOn: $panelEnabled)
+                    .keyboardShortcut("d", modifiers: [.command, .shift])
             }
         }
 
@@ -45,6 +56,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationService.shared.configure()
     }
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !Persistence.isRunningTests else { return }
+        DesktopPanelController.shared.start()
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }
@@ -58,4 +74,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 enum Keys {
     static let reportHour = "dailyReportHour"
     static let reportMinute = "dailyReportMinute"
+
+    // 桌面面板
+    static let panelEnabled = "desktopPanelEnabled"
+    static let panelShowToday = "desktopPanelShowToday"
+    static let panelShowWeek = "desktopPanelShowWeek"
+    static let panelShowProjects = "desktopPanelShowProjects"
+    static let panelCorner = "desktopPanelCorner"
+    static let panelLayer = "desktopPanelLayer"
+    static let panelOpacity = "desktopPanelOpacity"
+    static let panelWidth = "desktopPanelWidth"
 }
