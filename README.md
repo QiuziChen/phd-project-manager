@@ -8,6 +8,8 @@
 2. 选择 `PhDProjectManager` scheme，按 ⌘R 运行
 3. 首次启动时允许通知权限
 
+日常使用：运行 `./scripts/install.sh`，会编译 Release 版并安装到「应用程序」，之后从 Launchpad / Spotlight 打开即可；改完代码再运行一次就是更新。建议在 设置 → 通用 中开启「登录时自动启动」。
+
 系统要求：macOS 14 Sonoma 及以上。数据保存在 `~/Library/Application Support/PhDProjectManager/data.store`。
 
 ## 测试
