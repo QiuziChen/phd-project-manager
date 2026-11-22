@@ -21,14 +21,11 @@ enum Scheduler {
     }
 
     /// 标记完成。
-    /// - 响应某个时间块（或时间块已结束后补确认）：完成时间 = min(现在, 该块结束时间)，即视为按时。
-    /// - 在时间块进行中或提前勾选：完成时间 = 勾选时刻。
+    /// - 响应某个时间块（通知、确认面板、待确认列表）：完成时间 = min(现在, 该块结束时间)，即视为按时。
+    /// - 直接勾选（不针对某个时间块）：完成时间 = 勾选时刻。
     static func complete(_ task: TaskItem, respondingTo block: TimeBlock? = nil, in context: ModelContext) {
         let now = Date()
-        let reference = block ?? task.blocks
-            .filter { $0.status == .planned && $0.start <= now }
-            .max { $0.start < $1.start }
-        let completedAt = reference.map { min(now, $0.end) } ?? now
+        let completedAt = block.map { min(now, $0.end) } ?? now
         task.completedAt = completedAt
         for b in task.blocks where b.status == .planned {
             if b.start >= completedAt {
@@ -41,9 +38,10 @@ enum Scheduler {
         NotificationService.shared.clearDelivered(for: task)
     }
 
+    /// 撤销完成：恢复完成时被确认的时间块，以及因提前完成而取消的时间块
     static func uncomplete(_ task: TaskItem) {
         task.completedAt = nil
-        for b in task.blocks where b.status == .completed {
+        for b in task.blocks where b.status == .completed || b.status == .cancelled {
             b.status = .planned
             b.respondedAt = nil
         }

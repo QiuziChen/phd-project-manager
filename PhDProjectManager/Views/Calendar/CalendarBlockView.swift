@@ -16,6 +16,7 @@ struct CalendarBlockView: View {
     @State private var resizeDelta: CGFloat = 0
     @State private var isDragging = false
     @State private var showPopover = false
+    @State private var cursorPushed = false
 
     private var block: TimeBlock { segment.block }
     private var color: Color { Color(hex: block.colorHex) }
@@ -106,7 +107,13 @@ struct CalendarBlockView: View {
                 .fill(Color.white.opacity(0.001))
                 .frame(height: 7)
                 .onHover { inside in
+                    // 只在状态切换时 push/pop，保证光标栈平衡
+                    guard inside != cursorPushed else { return }
+                    cursorPushed = inside
                     if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+                }
+                .onDisappear {
+                    if cursorPushed { NSCursor.pop(); cursorPushed = false }
                 }
                 .gesture(
                     DragGesture(minimumDistance: 1, coordinateSpace: .named(CalendarWeekView.gridSpace))

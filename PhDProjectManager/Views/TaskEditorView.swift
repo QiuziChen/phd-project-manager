@@ -18,7 +18,9 @@ struct TaskEditorView: View {
                 Picker("里程碑", selection: Binding(
                     get: { task.milestone?.persistentModelID },
                     set: { id in
-                        if let m = milestones.first(where: { $0.persistentModelID == id }) {
+                        if let m = milestones.first(where: { $0.persistentModelID == id }), m != task.milestone {
+                            // 移到目标里程碑末尾，避免与已有任务的 sortIndex 冲突
+                            task.sortIndex = (m.tasks.map(\.sortIndex).max() ?? -1) + 1
                             task.milestone = m
                         }
                     }
