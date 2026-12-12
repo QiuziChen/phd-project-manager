@@ -28,38 +28,32 @@ The macOS app also includes desktop widgets, a daily report, and a breakdown of 
 
 ## Installation
 
+Open [GitHub Releases](https://github.com/QiuziChen/phd-project-manager/releases), select a version (`vX.Y.Z`), and download the matching file from **Assets**. Prebuilt packages include the required runtime. No development tools are needed.
+
+| System | Processor | Download |
+| --- | --- | --- |
+| macOS 26 or later | Apple silicon or Intel | `PhDProjectManager-X.Y.Z-macOS-universal.dmg` |
+| Windows 11 | Intel or AMD x64 | `PhDProjectManager-X.Y.Z-win-x64-Setup.exe` |
+| Windows 11 | ARM64 | `PhDProjectManager-X.Y.Z-win-arm64-Setup.exe` |
+
+On Windows, check **Settings → System → About → System type**. To verify a download, compare its SHA-256 hash with the matching entry in `SHA256SUMS.txt`. Use `shasum -a 256` on macOS or `Get-FileHash` in PowerShell followed by the file path.
+
+If no release is available, open a successful **Desktop installers** run in [GitHub Actions](https://github.com/QiuziChen/phd-project-manager/actions). Download and extract the `desktop-X.Y.Z` artifact. This requires repository read access. These test builds lack Apple notarization and Windows publisher signatures. The operating system may block them or display a warning.
+
 ### macOS
 
-Requires macOS 26 or later and Xcode with the macOS 26 SDK or later. Open Xcode once to complete its initial setup.
+1. Open the `.dmg` file and drag **PhDProjectManager.app** into **Applications**.
+2. Eject the disk image. Open the app from **Applications**.
+3. Select **PhD → Open Main Window** in the menu bar. Allow notifications for event reminders.
 
-1. Download or clone the repository. In Terminal, run the following command from the repository root.
-
-   ```
-   ./scripts/install.sh
-   ```
-
-2. The script builds the release configuration, installs `/Applications/PhDProjectManager.app`, and launches it. Select **PhD → Open Main Window** in the menu bar.
-3. Allow notifications to receive reminders when events end.
-
-To update, download the new source or pull the latest changes and run the installation script again.
+To update, select **PhD → Quit PhD Project Manager**, then replace the app in **Applications** with the new copy. To uninstall, quit the app and move it to the Trash.
 
 ### Windows 11
 
-The installer includes the .NET runtime and installs the app for the current user without administrator privileges. If a Windows release is unavailable, follow the [instructions for running from source](#windows-build-and-tests).
+1. Double-click the matching `Setup.exe` and follow the prompts. The installer includes .NET and installs for the current user without administrator privileges.
+2. Open **PhD Project Manager** from the Start menu.
 
-1. Check **Settings → System → About → System type** in Windows.
-2. In [GitHub Releases](https://github.com/QiuziChen/phd-project-manager/releases), open a `windows-vX.Y.Z` release. Download the installer for the processor architecture and `SHA256SUMS.txt` from **Assets**.
-
-   | Processor | Installer |
-   | --- | --- |
-   | Intel or AMD x64 | `PhDProjectManager-X.Y.Z-win-x64-Setup.exe` |
-   | ARM64 | `PhDProjectManager-X.Y.Z-win-arm64-Setup.exe` |
-
-3. Use PowerShell’s `Get-FileHash` to compare the installer’s SHA-256 hash with the matching entry in `SHA256SUMS.txt`. Run the installer if the hashes match, then open **PhD Project Manager** from the Start menu.
-
-To update, right-click the system tray icon, select **Quit**, and run the new installer. For unattended installation, pass `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-` to the installer.
-
-If using a separate `-portable.zip` package, extract the entire archive and run `PhDProjectManager.exe` from the extracted folder.
+To update, right-click the system tray icon, select **Quit**, and run the new installer. To uninstall, quit the app and use **Settings → Apps → Installed apps**. For unattended installation, pass `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-` to the installer.
 
 ## Interface language
 
@@ -96,7 +90,7 @@ Each platform stores data locally for the current user. The two apps use separat
 | macOS | `~/Library/Application Support/PhDProjectManager/data.store` |
 | Windows 11 | `%LOCALAPPDATA%\PhDProjectManager\data.db` |
 
-The installed and portable Windows versions share the same database. Uninstalling the Windows app preserves the database.
+Uninstalling the Windows app preserves the database. A separately distributed portable build uses the same database. To run a portable build, extract the entire `-portable.zip` archive and open `PhDProjectManager.exe`.
 
 ## Development
 
@@ -104,7 +98,9 @@ Run commands from the repository root.
 
 ### macOS build and tests
 
-Open [the Xcode project](macOS/PhDProjectManager.xcodeproj), select the `PhDProjectManager` scheme, and press ⌘R. To run the test suite from Terminal, use the following command.
+Install Xcode with the macOS 26 SDK or later and complete its initial setup. Open [the Xcode project](macOS/PhDProjectManager.xcodeproj), select the `PhDProjectManager` scheme, and press ⌘R.
+
+The command `./scripts/install.sh` builds the app, replaces the installed copy in `/Applications`, and launches it. To run the tests without installing the app, use the following command.
 
 ```
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test -project macOS/PhDProjectManager.xcodeproj -scheme PhDProjectManager -destination 'platform=macOS'
@@ -121,6 +117,32 @@ dotnet run --project windows/App/PhDProjectManager.csproj
 dotnet run --project windows/Core.Tests/PhDProjectManager.Core.Tests.csproj -c Release
 ```
 
-### Windows releases
+### Packaging and releases
 
-The [Windows build workflow](.github/workflows/windows.yml) builds self-contained x64 and ARM64 installers with Inno Setup. A manual run provides the installers as workflow artifacts. Pushing a tag of the form `windows-vX.Y.Z` publishes both installers and `SHA256SUMS.txt` to GitHub Releases after the checks pass.
+The [Desktop installers workflow](.github/workflows/release.yml) builds and tests all three packages. Branch builds and manual runs produce a `desktop-X.Y.Z` artifact. Pushing a `vX.Y.Z` tag publishes the packages and `SHA256SUMS.txt` to one GitHub Release after the checks pass.
+
+For local builds, run the appropriate commands on each platform. The output directory is `artifacts/release/`.
+
+**macOS** requires Xcode as described above.
+
+```
+./macOS/scripts/package.sh 0.1.0
+```
+
+**Windows** requires PowerShell 7.2 or later, the .NET 10 SDK, and Inno Setup 6.3 or later.
+
+```
+./windows/installer/package.ps1 -Version 0.1.0 -RuntimeId win-x64
+./windows/installer/package.ps1 -Version 0.1.0 -RuntimeId win-arm64
+```
+
+#### Optional release signing
+
+Configure the following GitHub Actions secrets for tagged releases. Local packaging scripts accept the same names as environment variables. Configure all values for each platform to be signed.
+
+| Platform | Credentials |
+| --- | --- |
+| macOS | Developer ID Application certificate and private key in a Base64-encoded P12 (`MACOS_CERTIFICATE_BASE64`, `MACOS_CERTIFICATE_PASSWORD`) and an App Store Connect team API key for notarization (`APPLE_API_KEY_BASE64` for the encoded P8 file, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`) |
+| Windows | Code-signing certificate and private key in a Base64-encoded PFX (`WINDOWS_CERTIFICATE_BASE64`, `WINDOWS_CERTIFICATE_PASSWORD`). Signing requires Windows SDK SignTool. |
+
+With no credentials for a platform, macOS builds use an ad hoc signature without notarization and Windows packages are unsigned. Incomplete credentials stop the build.

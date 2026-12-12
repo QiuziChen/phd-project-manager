@@ -28,38 +28,32 @@ macOS 版还提供桌面小组件、每日汇报和分项目工时统计。
 
 ## 安装
 
+在 [GitHub Releases](https://github.com/QiuziChen/phd-project-manager/releases) 中选择发布版本（`vX.Y.Z`），从 **Assets** 下载适用的安装包。安装包包含所需的运行时，无需安装开发工具。
+
+| 操作系统 | 处理器 | 安装包 |
+| --- | --- | --- |
+| macOS 26 或更高版本 | Apple 芯片或 Intel | `PhDProjectManager-X.Y.Z-macOS-universal.dmg` |
+| Windows 11 | Intel 或 AMD x64 | `PhDProjectManager-X.Y.Z-win-x64-Setup.exe` |
+| Windows 11 | ARM64 | `PhDProjectManager-X.Y.Z-win-arm64-Setup.exe` |
+
+在 Windows 中，可通过“设置 → 系统 → 系统信息 → 系统类型”查看处理器架构。如需校验下载文件，请在 macOS 终端中使用 `shasum -a 256`，或在 Windows PowerShell 中使用 `Get-FileHash`，命令后接文件路径。将结果与 `SHA256SUMS.txt` 中对应文件的校验值比对。
+
+如暂无发布版，可在 [GitHub Actions](https://github.com/QiuziChen/phd-project-manager/actions) 中打开一次成功的 **Desktop installers** 构建，下载并解压 `desktop-X.Y.Z`。下载构建产物需要仓库读取权限。测试版未经 Apple 公证，也没有 Windows 发布者签名，系统可能阻止运行或显示警告。
+
 ### macOS
 
-需要 macOS 26 或更高版本，以及包含 macOS 26 或更高版本 SDK 的 Xcode。首次使用 Xcode 时，先打开 Xcode 并完成初始化。
+1. 打开 `.dmg` 文件，将 **PhDProjectManager.app** 拖入“应用程序”文件夹。
+2. 推出磁盘映像，从“应用程序”启动应用。
+3. 点击菜单栏的 **PhD** 图标，选择 **Open Main Window（打开主窗口）**。允许系统通知后，即可收到事件提醒。
 
-1. 下载或克隆仓库，在终端进入仓库根目录，运行以下命令。
-
-   ```
-   ./scripts/install.sh
-   ```
-
-2. 脚本会构建发布版，将应用安装到 `/Applications/PhDProjectManager.app` 并启动。点击菜单栏的 **PhD** 图标，选择 **Open Main Window（打开主窗口）**。
-3. 允许系统通知，即可在事件结束时收到提醒。
-
-升级时，下载新版源码或拉取最新更改，然后再次运行安装脚本。
+升级时，在菜单栏中选择 **PhD → Quit PhD Project Manager（退出博士项目管理器）**，然后用新版应用替换“应用程序”中的旧版。卸载时，退出应用并将其移至废纸篓。
 
 ### Windows 11
 
-安装包内含 .NET 运行时，仅为当前用户安装应用，无需管理员权限。如果尚无可用的 Windows 发布版，可按[源码运行说明](#windows-构建与测试)启动应用。
+1. 双击与处理器架构匹配的 `Setup.exe`，按提示完成安装。安装包内含 .NET 运行时，仅为当前用户安装，无需管理员权限。
+2. 从开始菜单打开 **PhD Project Manager**。
 
-1. 在 Windows 的“设置 → 系统 → 系统信息 → 系统类型”中查看处理器架构。
-2. 在 [GitHub Releases](https://github.com/QiuziChen/phd-project-manager/releases) 中选择标签格式为 `windows-vX.Y.Z` 的版本。在 **Assets** 下下载与处理器架构匹配的安装包和 `SHA256SUMS.txt`。
-
-   | 处理器 | 安装包 |
-   | --- | --- |
-   | Intel 或 AMD x64 | `PhDProjectManager-X.Y.Z-win-x64-Setup.exe` |
-   | ARM64 | `PhDProjectManager-X.Y.Z-win-arm64-Setup.exe` |
-
-3. 在 PowerShell 中使用 `Get-FileHash` 计算安装包的 SHA-256 校验值，与 `SHA256SUMS.txt` 中对应文件的记录核对。校验值一致后，运行安装包，再从开始菜单打开 **PhD Project Manager**。
-
-升级时，右键点击系统托盘图标，选择“退出”，然后运行新版安装包。如需静默安装，可向安装程序传入参数 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-`。
-
-使用单独分发的 `-portable.zip` 便携包时，完整解压后运行其中的 `PhDProjectManager.exe`。
+升级时，右键点击系统托盘图标，选择“退出”，然后运行新版安装包。卸载时，退出应用并前往“设置 → 应用 → 已安装的应用”。如需静默安装，可向安装程序传入参数 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-`。
 
 ## 界面语言
 
@@ -96,7 +90,7 @@ macOS 版还提供桌面小组件、每日汇报和分项目工时统计。
 | macOS | `~/Library/Application Support/PhDProjectManager/data.store` |
 | Windows 11 | `%LOCALAPPDATA%\PhDProjectManager\data.db` |
 
-Windows 安装版与便携版共用同一用户数据库。卸载 Windows 应用后，数据库会保留。
+卸载 Windows 应用后，数据库会保留。单独分发的 Windows 便携版与安装版共用同一用户数据库。使用便携版时，请完整解压 `-portable.zip` 文件，运行其中的 `PhDProjectManager.exe`。
 
 ## 开发说明
 
@@ -104,7 +98,9 @@ Windows 安装版与便携版共用同一用户数据库。卸载 Windows 应用
 
 ### macOS 构建与测试
 
-打开 [Xcode 工程](macOS/PhDProjectManager.xcodeproj)，选择 `PhDProjectManager` 方案，按 ⌘R 运行。在终端中使用以下命令运行测试。
+安装包含 macOS 26 或更高版本 SDK 的 Xcode，并完成首次初始化。打开 [Xcode 工程](macOS/PhDProjectManager.xcodeproj)，选择 `PhDProjectManager` 方案，按 ⌘R 运行。
+
+运行 `./scripts/install.sh` 可构建应用、替换 `/Applications` 中的已安装版本并启动。如只需运行测试，请使用以下命令。
 
 ```
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test -project macOS/PhDProjectManager.xcodeproj -scheme PhDProjectManager -destination 'platform=macOS'
@@ -121,6 +117,32 @@ dotnet run --project windows/App/PhDProjectManager.csproj
 dotnet run --project windows/Core.Tests/PhDProjectManager.Core.Tests.csproj -c Release
 ```
 
-### Windows 版本发布
+### 打包与发布
 
-[Windows 构建工作流](.github/workflows/windows.yml) 使用 Inno Setup 生成内含运行时的 x64 和 ARM64 安装包。手动运行工作流后，可从该次运行的 Artifacts 下载安装包。推送格式为 `windows-vX.Y.Z` 的标签后，工作流会在检查通过后将两个安装包和 `SHA256SUMS.txt` 发布到 GitHub Releases。
+[Desktop installers 工作流](.github/workflows/release.yml) 构建并测试三个安装包。分支构建和手动运行会生成 `desktop-X.Y.Z` 构建产物。推送格式为 `vX.Y.Z` 的标签后，工作流会在检查通过后将三个安装包和 `SHA256SUMS.txt` 发布到同一个 GitHub Release。
+
+在本地打包时，请在对应平台上运行以下命令。默认输出目录为 `artifacts/release/`。
+
+**macOS** 需要上文所述的 Xcode 环境。
+
+```
+./macOS/scripts/package.sh 0.1.0
+```
+
+**Windows** 需要 PowerShell 7.2 或更高版本、.NET 10 SDK 和 Inno Setup 6.3 或更高版本。
+
+```
+./windows/installer/package.ps1 -Version 0.1.0 -RuntimeId win-x64
+./windows/installer/package.ps1 -Version 0.1.0 -RuntimeId win-arm64
+```
+
+#### 发布签名（可选）
+
+使用标签发布时，可在 GitHub Actions 中配置下列密钥。本地打包脚本接受同名环境变量。需要签名的平台必须配置该平台的全部凭据。
+
+| 平台 | 凭据 |
+| --- | --- |
+| macOS | 包含 Developer ID Application 证书及私钥的 Base64 编码 P12 文件（`MACOS_CERTIFICATE_BASE64`、`MACOS_CERTIFICATE_PASSWORD`），以及用于公证的 App Store Connect 团队 API 密钥（`APPLE_API_KEY_BASE64` 为 Base64 编码的 P8 文件、`APPLE_API_KEY_ID`、`APPLE_API_ISSUER_ID`） |
+| Windows | 包含代码签名证书及私钥的 Base64 编码 PFX 文件（`WINDOWS_CERTIFICATE_BASE64`、`WINDOWS_CERTIFICATE_PASSWORD`）。签名需要 Windows SDK 中的 SignTool。 |
+
+未配置对应平台的凭据时，macOS 应用使用临时签名且不经过 Apple 公证，Windows 安装包不签名。凭据配置不完整时，构建会停止。
