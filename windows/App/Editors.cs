@@ -118,7 +118,7 @@ public partial class MainWindow
         var form = new FormDialog(this,project == null ? T("New project","新建项目") : T("Edit project","编辑项目"));
         var title = Input(form,T("Name","名称"),project?.Title ?? "");
         var abbr = Input(form,T("Calendar abbreviation","日历缩写"),project?.Abbreviation ?? "");
-        if (form.Save(() => selectedNode = new Node("project",store.SaveProject(project?.Id,Required(title),abbr.Text)))) Refresh();
+        if (form.Save(() => selectedNode = new Node("project",store.SaveProject(project?.Id,Required(title),abbr.Text)))) Navigate(Section.Projects);
     }
 
     private void EditMilestone(long projectId, Milestone? milestone = null)
@@ -143,7 +143,7 @@ public partial class MainWindow
         })) Refresh();
     }
 
-    private void EditEvent(PlannerEvent? entry = null, long? taskId = null)
+    private void EditEvent(PlannerEvent? entry = null, long? taskId = null, DateTimeOffset? suggestedStart = null)
     {
         var form = new FormDialog(this,entry == null ? T("New event","新建事件") : T("Edit event","编辑事件"));
         var choices = data.Tasks.Where(t => t.CompletedAt == null).Select(t => new TaskChoice(t.Id,TaskPath(t)))
@@ -157,7 +157,7 @@ public partial class MainWindow
         var day = section == Section.Calendar ? calendarDate.Date : DateTime.Today;
         var now = DateTime.Now;
         var defaultStart = day == now.Date ? now.Date.AddHours(now.Hour).AddMinutes(now.Minute) : day.AddHours(9);
-        var begin = entry?.Start ?? At(defaultStart);
+        var begin = entry?.Start ?? suggestedStart ?? At(defaultStart);
         var start = DateAndTime(form,T("Scheduled start","计划开始时间"),begin);
         var end = DateAndTime(form,T("Scheduled end","计划结束时间"),entry?.End ?? begin.AddHours(1));
         if (form.Save(() =>

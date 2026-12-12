@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Automation;
+using System.Windows.Media;
 using PhDProjectManager.Core;
 
 namespace PhDProjectManager.Windows;
@@ -27,20 +30,11 @@ public partial class MainWindow
         var table = Table(rows,(T("Time","时间"),"Time",220),(T("Event","事件"),"Name",0),(T("Status","状态"),"State",120));
         var host = new DockPanel();
         var detail = Hint("");
-        var controls = new StackPanel();
+        var controls = new StackPanel { Margin = new Thickness(0,10,0,0) };
         var edit = Btn(T("Edit event","编辑事件"),() => EditEvent(((EventRow)table.SelectedItem).Event));
         var record = Btn(T("Record work","记录投入"),() => RecordEvent(((EventRow)table.SelectedItem).Event),true);
-        var skip = Btn(T("Skip","本次未做"),() =>
-        {
-            store.Skip(((EventRow)table.SelectedItem).Event.Id);
-            Refresh();
-        });
-        var delete = Btn(T("Delete","删除"),() =>
-        {
-            if (!Confirm(T("Delete this calendar event?","删除此日历事件？"))) return;
-            store.DeleteEvent(((EventRow)table.SelectedItem).Event.Id);
-            Refresh();
-        });
+        var skip = Btn(T("Skip","本次未做"),() => SkipEvent(((EventRow)table.SelectedItem).Event));
+        var delete = Btn(T("Delete","删除"),() => DeleteEvent(((EventRow)table.SelectedItem).Event));
         controls.Children.Add(Bar(record,skip,edit,delete));
         controls.Children.Add(detail);
         DockPanel.SetDock(controls,Dock.Bottom);
@@ -50,7 +44,7 @@ public partial class MainWindow
         {
             var e = (table.SelectedItem as EventRow)?.Event;
             var planned = e?.Status == EventStatus.Planned;
-            var editable = planned && !data.Tasks.Any(t => t.Id == e!.TaskId && t.CompletedAt != null);
+            var editable = e != null && CanEdit(e);
             record.IsEnabled = skip.IsEnabled = planned;
             edit.IsEnabled = delete.IsEnabled = editable;
             var texts = new List<string>();
@@ -88,28 +82,172 @@ public partial class MainWindow
         list.Items.Add(new TabItem { Header = T("Today's events","今日事件"), Content = EventList(events), Padding = new Thickness(8) });
         list.Items.Add(new TabItem { Header = T($"Awaiting review ({pending.Length})",$"待确认（{pending.Length}）"), Content = EventList(pending), Padding = new Thickness(8) });
         list.SelectedIndex = pending.Length > 0 ? 1 : 0;
-        area.Children.Add(list);
+        area.Children.Add(ReportCard(list,10));
         return area;
     }
 
+    private bool CanEdit(PlannerEvent entry) => entry.Status == EventStatus.Planned &&
+        !data.Tasks.Any(t => t.Id == entry.TaskId && t.CompletedAt != null);
+
+    private void SkipEvent(PlannerEvent entry)
+    {
+        store.Skip(entry.Id);
+        Refresh();
+    }
+
+    private void DeleteEvent(PlannerEvent entry)
+    {
+        if (!Confirm(T("Delete this calendar event?","删除此日历事件？"))) return;
+        store.DeleteEvent(entry.Id);
+        Refresh();
+    }
+
+    private bool listView;
+    private bool? showTasks;
+    private bool unscheduledOnly;
+
     private FrameworkElement CalendarPage()
     {
-        var start = weekCalendar ? Monday(calendarDate) : calendarDate.Date;
-        var finish = start.AddDays(weekCalendar ? 7 : 1);
-        var top = new StackPanel();
-        void Move(int direction) { calendarDate = calendarDate.AddDays(direction * (weekCalendar ? 7 : 1)); Refresh(); }
-        var day = new DatePicker { Width = 143, SelectedDate = calendarDate, Margin = new Thickness(0,0,7,6) };
-        day.SelectedDateChanged += (_,_) => { if (day.SelectedDate is DateTime d && d != calendarDate) { calendarDate = d; Run(Refresh); } };
-        top.Children.Add(Bar(Btn(T("Previous","上一期"),() => Move(-1)),day,Btn(T("Next","下一期"),() => Move(1)),
-            Btn(T("Today","今天"),() => { calendarDate = DateTime.Today; Refresh(); }),
-            Btn(T("New event","新建事件"),() => EditEvent(),true)));
-        top.Children.Add(Bar(Btn(T("Week","周"),() => { weekCalendar = true; Refresh(); },weekCalendar),
-            Btn(T("Day","日"),() => { weekCalendar = false; Refresh(); },!weekCalendar)));
-        top.Children.Add(Sub(weekCalendar ? Day(start) + " – " + Day(finish.AddDays(-1)) : Day(start)));
-        var area = new DockPanel();
+        var first = weekCalendar ? Monday(calendarDate) : calendarDate.Date;
+        var days = weekCalendar ? 7 : 1;
+        var last = first.AddDays(days - 1);
+        var from = At(first);
+        var to = At(last.AddDays(1));
+        var events = data.Events.Where(e => e.Status != EventStatus.Cancelled && e.Start < to && e.End > from).ToArray();
+        var page = new DockPanel();
+        var body = new DockPanel();
+        var taskPane = CalendarTasks();
+        var tasksButton = IconButton("\uE8A1", T("Toggle task pane","显示或隐藏任务栏"), () =>
+        {
+            showTasks = taskPane.Visibility == Visibility.Collapsed;
+            taskPane.Visibility = showTasks.Value ? Visibility.Visible : Visibility.Collapsed;
+        });
+        void FitTasks(double width) => taskPane.Visibility = (showTasks ?? width >= 890)
+            ? Visibility.Visible : Visibility.Collapsed;
+        FitTasks(PageHost.ActualWidth);
+        body.SizeChanged += (_, e) => FitTasks(e.NewSize.Width);
+        body.Children.Add(taskPane);
+        body.Children.Add(listView ? ReportCard(EventList(events)) : TimeGrid(first,days,events));
+
+        void Go(DateTime date)
+        {
+            calendarDate = date;
+            calendarOffset = null;
+            Refresh();
+        }
+        var picker = new Calendar { SelectedDate = calendarDate, DisplayDate = calendarDate,
+            FirstDayOfWeek = DayOfWeek.Monday, Language = Language };
+        var popup = new Popup { Child = picker, Placement = PlacementMode.Bottom, StaysOpen = false };
+        var date = first.ToString(T("MMMM yyyy","yyyy年M月"));
+        if (first.Year != last.Year)
+            date = first.ToString(T("MMM d yyyy","yyyy年M月d日")) + " – " + last.ToString(T("MMM d yyyy","yyyy年M月d日"));
+        else if (listView || first.Month != last.Month)
+            date = first.ToString(T("MMM d","M月d日")) + (days > 1 ? " – " + last.ToString(T("MMM d","M月d日")) : "")
+                + first.ToString(T(", yyyy"," · yyyy年"));
+        var title = FlatButton(date,() => popup.IsOpen = true);
+        popup.PlacementTarget = title;
+        title.ToolTip = T("Go to date","跳转到日期");
+        title.HorizontalAlignment = HorizontalAlignment.Left;
+        var caption = new StackPanel { Orientation = Orientation.Horizontal };
+        caption.Children.Add(new TextBlock { Text = date, FontSize = date.Length > 20 ? 20 : 24, FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0,0,10,0) });
+        caption.Children.Add(Symbol("\uE70D",12));
+        title.Content = caption;
+        title.Margin = new Thickness(0,0,12,6);
+        picker.SelectedDatesChanged += (_,_) =>
+        {
+            if (picker.SelectedDate is DateTime selected)
+            {
+                popup.IsOpen = false;
+                Run(() => Go(selected));
+            }
+        };
+
+        var controls = Bar(
+            IconButton("\uE76B",T("Previous period","上一期"),() => Go(calendarDate.AddDays(-days))),
+            Btn(T("Today","今天"), () => Go(DateTime.Today)),
+            IconButton("\uE76C",T("Next period","下一期"),() => Go(calendarDate.AddDays(days))),
+            Btn(T("Week","周"),() => { weekCalendar = true; Refresh(); },weekCalendar),
+            Btn(T("Day","日"),() => { weekCalendar = false; Refresh(); },!weekCalendar),
+            Btn(listView ? T("Grid","网格") : T("List","列表"),() => { listView = !listView; Refresh(); }),
+            Btn(T("+  New event","＋  新建事件"),() => EditEvent(),true));
+        foreach (FrameworkElement control in controls.Children) control.Height = 34;
+        controls.Margin = new Thickness(0,0,-7,0);
+        controls.HorizontalAlignment = HorizontalAlignment.Right;
+        var top = new DockPanel { Margin = new Thickness(0,0,0,10) };
+        var left = new StackPanel { Orientation = Orientation.Horizontal };
+        tasksButton.Margin = new Thickness(0,0,12,6);
+        left.Children.Add(tasksButton);
+        left.Children.Add(title);
+        top.SizeChanged += (_, e) => DockPanel.SetDock(left,e.NewSize.Width < 780 ? Dock.Top : Dock.Left);
+        top.Children.Add(left);
+        top.Children.Add(controls);
         DockPanel.SetDock(top,Dock.Top);
-        area.Children.Add(top);
-        area.Children.Add(EventList(data.Events.Where(e => e.Status != EventStatus.Cancelled && e.Start < At(finish) && e.End > At(start)).OrderBy(e => e.Start)));
-        return area;
+        page.Children.Add(top);
+        page.Children.Add(body);
+        return page;
+    }
+
+    private Border CalendarTasks()
+    {
+        var content = new DockPanel();
+        var heading = new StackPanel { Margin = new Thickness(6,2,0,8) };
+        heading.Children.Add(new TextBlock { Text = T("Tasks","任务栏"), FontSize = 17, FontWeight = FontWeights.SemiBold });
+        var filter = new CheckBox { Content = T("Unscheduled only","仅显示未排期任务"), FontSize = 13,
+            IsChecked = unscheduledOnly, Margin = new Thickness(0,6,0,0) };
+        heading.Children.Add(filter);
+        DockPanel.SetDock(heading,Dock.Top);
+        content.Children.Add(heading);
+        var list = new StackPanel();
+        void Fill()
+        {
+            list.Children.Clear();
+            var scheduled = data.Events.Where(e => e.Status == EventStatus.Planned && e.TaskId != null)
+                .Select(e => e.TaskId!.Value).ToHashSet();
+            var tasks = data.Tasks.Where(t => t.CompletedAt == null && (!unscheduledOnly || !scheduled.Contains(t.Id)))
+                .ToLookup(t => t.MilestoneId);
+            var milestones = data.Milestones.ToLookup(m => m.ProjectId);
+            foreach (var p in data.Projects)
+            {
+                var group = milestones[p.Id].SelectMany(m => tasks[m.Id].Select(t => (m,t))).ToArray();
+                if (group.Length == 0) continue;
+                list.Children.Add(new TextBlock { Text = p.Title, ToolTip = p.Title, TextTrimming = TextTrimming.CharacterEllipsis,
+                    Foreground = (Brush)FindResource("Muted"), FontSize = 12, FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(6,10,0,4) });
+                foreach (var (milestone,task) in group)
+                {
+                    var label = T("Schedule ","安排事件 · ") + task.Title;
+                    var button = FlatButton(label,() => EditEvent(taskId:task.Id));
+                    button.ToolTip = label + "\n" + milestone.Title;
+                    var text = new StackPanel();
+                    text.Children.Add(new TextBlock { Text = task.Title, TextTrimming = TextTrimming.CharacterEllipsis,
+                        FontWeight = FontWeights.SemiBold });
+                    text.Children.Add(new TextBlock { Text = Hours(TimeSpan.FromMinutes(task.EstimatedMinutes)) + "  ·  " + milestone.Title,
+                        TextTrimming = TextTrimming.CharacterEllipsis, Foreground = (Brush)FindResource("Muted"),
+                        FontSize = 12, Margin = new Thickness(0,2,0,0) });
+                    button.Content = new Border { Child = text, BorderBrush = ProjectBrush(p.Id),
+                        BorderThickness = new Thickness(3,0,0,0), Padding = new Thickness(8,0,0,0), Margin = new Thickness(6,6,4,6) };
+                    list.Children.Add(button);
+                }
+            }
+            if (list.Children.Count == 0)
+            {
+                list.Children.Add(Hint(unscheduledOnly ? T("No unscheduled tasks.","暂无未排期任务。")
+                    : T("Add tasks in a project to schedule them here.","在项目中添加任务后，即可在此排期。")));
+            }
+        }
+        filter.Click += (_,_) => { unscheduledOnly = filter.IsChecked == true; Fill(); };
+        Fill();
+        var tip = Hint(T("Select a task to schedule it. Double-click an empty time slot to create an event.",
+            "点击任务安排时间，或双击日历空白时段新建事件。"));
+        tip.FontSize = 12;
+        tip.Margin = new Thickness(6,10,6,4);
+        DockPanel.SetDock(tip,Dock.Bottom);
+        if (!listView) content.Children.Add(tip);
+        content.Children.Add(Scroll(list));
+        var pane = ReportCard(content,10);
+        pane.Width = 202;
+        pane.Margin = new Thickness(0,0,12,0);
+        return pane;
     }
 }

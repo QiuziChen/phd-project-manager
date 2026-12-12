@@ -9,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using PhDProjectManager.Core;
 using Forms = System.Windows.Forms;
@@ -25,7 +26,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(25) };
     private readonly HashSet<(long,DateTimeOffset)> reminded = new();
     private readonly CultureInfo systemCulture = CultureInfo.CurrentUICulture;
-    private Section section;
+    private Section section = Section.Calendar;
     private DateTime calendarDate = DateTime.Today;
     private DateTime timelineDate = DateTime.Today;
     private DateTime statisticsDate = DateTime.Today;
@@ -37,17 +38,28 @@ public partial class MainWindow : Window
     private bool remindersEnabled;
     private DateTime renderedDay;
     private long[] renderedPending = [];
+    private DateTimeOffset? nextEventStart;
     private Snapshot data;
     private string T(string english, string chinese) => zh ? chinese : english;
 
     internal MainWindow(PlannerStore planner)
     {
         InitializeComponent();
+        Width = Math.Max(MinWidth, Math.Min(Width, SystemParameters.WorkArea.Width - 32));
+        Height = Math.Max(MinHeight, Math.Min(Height, SystemParameters.WorkArea.Height - 32));
+        ((Grid)Content).SizeChanged += (_, e) =>
+        {
+            Sidebar.Width = e.NewSize.Width < 1040 ? 162 : 206;
+            Brand.FontSize = e.NewSize.Width < 1040 ? 13 : 15;
+        };
         store = planner;
         language = store.GetSetting("language") ?? "system";
         remindersEnabled = store.GetSetting("reminders") != "off";
         data = store.Read();
         using var icon = Application.GetResourceStream(new Uri("App.ico", UriKind.Relative))!.Stream;
+        BrandIcon.Source = new IconBitmapDecoder(icon,BitmapCreateOptions.None,BitmapCacheOption.OnLoad)
+            .Frames.OrderByDescending(frame => frame.PixelWidth).First();
+        icon.Position = 0;
         using var image = new System.Drawing.Icon(icon);
         trayIcon = (System.Drawing.Icon)image.Clone();
         tray = new Forms.NotifyIcon { Icon = trayIcon, Visible = true };
@@ -69,8 +81,8 @@ public partial class MainWindow : Window
         CultureInfo.CurrentCulture = culture;
         CultureInfo.CurrentUICulture = culture;
         Language = XmlLanguage.GetLanguage(culture.IetfLanguageTag);
-        Brand.Text = T("Project Manager", "项目管理");
         Title = T("PhD Project Manager", "博士项目管理");
+        Brand.Text = Title;
         RefreshTray(Pending().Length);
         var old = tray.ContextMenuStrip;
         var menu = new Forms.ContextMenuStrip();
@@ -101,6 +113,7 @@ public partial class MainWindow : Window
 
     private void Tick()
     {
+        UpdateTimeIndicator();
         var pending = Pending();
         RefreshTray(pending.Length);
         if (remindersEnabled)
@@ -114,8 +127,10 @@ public partial class MainWindow : Window
                 tray.ShowBalloonTip(5000, title, body, Forms.ToolTipIcon.Info);
             }
         }
-        if (IsEnabled && section is (Section.Today or Section.Calendar) &&
-            (renderedDay != DateTime.Today || !renderedPending.SequenceEqual(pending.Select(e => e.Id))))
+        if (!IsEnabled) return;
+        if (renderedDay != DateTime.Today && calendarDate == renderedDay) calendarDate = DateTime.Today;
+        if (renderedDay != DateTime.Today || !renderedPending.SequenceEqual(pending.Select(e => e.Id)) ||
+            (section is Section.Calendar or Section.Today or Section.Projects && nextEventStart <= DateTimeOffset.Now))
             Refresh();
     }
 
@@ -134,18 +149,6 @@ public partial class MainWindow : Window
     private void Navigate(Section next)
     {
         section = next;
-        Heading.Text = SectionName(section);
-        Navigation.Children.Clear();
-        PreferencesNav.Children.Clear();
-        foreach (var item in Enum.GetValues<Section>())
-        {
-            var button = Btn(SectionName(item), () => Navigate(item), item == next);
-            AutomationProperties.SetAutomationId(button, "Nav" + item);
-            button.HorizontalContentAlignment = HorizontalAlignment.Left;
-            button.Padding = new Thickness(12,9,12,9);
-            if (item != next) { button.Background = Brushes.Transparent; button.BorderThickness = new Thickness(0); }
-            (item == Section.Settings ? PreferencesNav : Navigation).Children.Add(button);
-        }
         Refresh();
     }
 
@@ -153,8 +156,17 @@ public partial class MainWindow : Window
     {
         data = store.Read();
         renderedDay = DateTime.Today;
+        var now = DateTimeOffset.Now;
+        nextEventStart = data.Events.Where(e => e.Status == EventStatus.Planned && e.Start > now)
+            .Select(e => (DateTimeOffset?)e.Start).Min();
         renderedPending = Pending().Select(e => e.Id).ToArray();
         RefreshTray(renderedPending.Length);
+        RefreshNavigation();
+        timeIndicator = null;
+        Heading.Visibility = section == Section.Calendar ? Visibility.Collapsed : Visibility.Visible;
+        Heading.Text = section == Section.Projects && SelectedProjectId() is long id
+            ? data.Projects.First(p => p.Id == id).Title : SectionName(section);
+        Heading.ToolTip = Heading.Text;
         PageHost.Content = section switch
         {
             Section.Today => TodayPage(), Section.Calendar => CalendarPage(), Section.Projects => ProjectsPage(),
@@ -164,7 +176,7 @@ public partial class MainWindow : Window
 
     private FrameworkElement SettingsPage()
     {
-        var panel = new StackPanel { MaxWidth = 480, HorizontalAlignment = HorizontalAlignment.Left };
+        var panel = new StackPanel { Margin = new Thickness(20,6,20,14) };
         panel.Children.Add(Sub(T("Display language", "界面语言")));
         var langs = new[] { ("system", T("System language", "跟随系统")), ("en", "English"), ("zh-Hans", "简体中文") };
         var picker = new ComboBox { ItemsSource = langs.Select(l => l.Item2), SelectedIndex = Array.FindIndex(langs,l => l.Item1 == language), MinWidth = 180 };
@@ -189,7 +201,9 @@ public partial class MainWindow : Window
             "关闭窗口后，应用会在系统托盘中继续运行。要完全退出，请在托盘菜单中选择“退出”。")));
         var version = typeof(App).Assembly.GetName().Version;
         panel.Children.Add(Hint(T("Version ", "版本 ") + version?.ToString(3)));
-        return panel;
+        return Scroll(new Border { Child = panel, Background = Brushes.White, CornerRadius = new CornerRadius(8),
+            MaxWidth = 680, HorizontalAlignment = HorizontalAlignment.Left,
+            BorderBrush = (Brush)FindResource("Line"), BorderThickness = new Thickness(1) });
     }
 
     private Button Btn(string label, Action action, bool accent = false)
@@ -230,9 +244,14 @@ public partial class MainWindow : Window
     private static DataGrid Table(IEnumerable<object> items, params (string header,string path,double width)[] cols)
     {
         var grid = new DataGrid { ItemsSource = items };
+        var text = new Style(typeof(TextBlock));
+        text.Setters.Add(new Setter(VerticalAlignmentProperty, VerticalAlignment.Center));
+        text.Setters.Add(new Setter(MarginProperty, new Thickness(10,0,6,0)));
+        text.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
         foreach (var c in cols)
         {
-            grid.Columns.Add(new DataGridTextColumn { Header = c.header, Binding = new Binding(c.path),
+            grid.Columns.Add(new DataGridTextColumn { Header = c.header, Binding = new Binding(c.path), ElementStyle = text,
+                MinWidth = c.width == 0 ? 120 : c.width,
                 Width = c.width == 0 ? new DataGridLength(1,DataGridLengthUnitType.Star) : new DataGridLength(c.width) });
         }
         return grid;

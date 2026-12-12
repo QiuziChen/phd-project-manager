@@ -12,6 +12,7 @@ internal static class Program
 
     private static void Main()
     {
+        CheckCalendarLayout();
         var path = Path.Combine(Path.GetTempPath(), "phd-pm-tests-" + Guid.NewGuid().ToString("N"), "data.db");
         try
         {
@@ -80,6 +81,58 @@ internal static class Program
         {
             var testDirectory = Path.GetDirectoryName(path)!;
             if (Directory.Exists(testDirectory)) Directory.Delete(testDirectory, recursive: true);
+        }
+    }
+
+    private static void CheckCalendarLayout()
+    {
+        static PlannerEvent Entry(long id, int start, int end, EventStatus status = EventStatus.Planned) =>
+            new(id, null, "Event", Midnight.AddMinutes(start), Midnight.AddMinutes(end), status, null, null, "");
+
+        var clipped = CalendarLayout.Arrange([
+            Entry(1, -60, 0), Entry(2, -60, 30, EventStatus.Completed), Entry(3, 60, 90, EventStatus.Cancelled),
+            Entry(4, 1410, 1440), Entry(5, 2850, 2910), Entry(6, 3240, 5000), Entry(7, 4320, 4400)
+        ], Midnight.Date, 3);
+        Assert(clipped.Select(s => (s.Event.Id, s.DayIndex, s.StartMinute, s.EndMinute)).SequenceEqual([
+            (2L, 0, 0d, 30d), (4L, 0, 1410d, 1440d), (5L, 1, 1410d, 1440d),
+            (5L, 2, 0d, 30d), (6L, 2, 360d, 1440d)
+        ]), "days are clipped at local midnight, excluding cancelled and out-of-range events");
+
+        var overnight = Entry(8, 23 * 60, 26 * 60);
+        var week = CalendarLayout.Arrange([overnight], Midnight.Date, 7, 26);
+        Assert(week.Select(s => s.TimeLabel).SequenceEqual(["23:00–24:00", "00:00–02:00"]) &&
+            week.Select(s => s.StartLabel).SequenceEqual(["23:00", "00:00"]) &&
+            week.All(s => s.Event == overnight), "overnight labels reflect each segment but preserve event details");
+        var nextDay = Midnight.Date.AddDays(1);
+        Assert(CalendarLayout.Arrange([overnight], nextDay, 1).Single().TimeLabel == "00:00–02:00" &&
+            CalendarLayout.Arrange([Entry(9, -60, 2880)], nextDay, 1).Single().TimeLabel == "00:00–24:00",
+            "single-day view clips events entering from a previous date and ending at midnight");
+
+        var overlaps = CalendarLayout.Arrange([
+            Entry(4, 120, 180), Entry(3, 90, 130), Entry(5, 180, 240), Entry(2, 60, 120), Entry(1, 60, 150)
+        ], Midnight.Date, 1);
+        Assert(overlaps.Select(s => (s.Event.Id, s.Column, s.ColumnCount)).SequenceEqual([
+            (1L, 0, 3), (2L, 1, 3), (3L, 2, 3), (4L, 1, 3), (5L, 0, 1)
+        ]), "overlaps share width, adjacent events reuse columns, separate groups reset");
+
+        var shortEvents = CalendarLayout.Arrange([Entry(1, 1421, 1422), Entry(2, 1439, 1440)], Midnight.Date, 1, 15);
+        Assert(shortEvents[0].EndMinute == 1436 && shortEvents[1].StartMinute == 1425 &&
+            shortEvents[1].EndMinute == 1440 && shortEvents[1].Column == 1 &&
+            shortEvents[1].Event.Start == Midnight.AddMinutes(1439), "minimum height affects collision but not stored times");
+        Assert(shortEvents.Select(s => s.TimeLabel).SequenceEqual(["23:41–23:42", "23:59–24:00"]),
+            "minimum height does not change either endpoint of a short event label");
+
+        var repeatedHour = new DateTime(2026, 10, 25, 2, 0, 0, DateTimeKind.Unspecified);
+        if (TimeZoneInfo.Local.IsAmbiguousTime(repeatedHour))
+        {
+            var offsets = TimeZoneInfo.Local.GetAmbiguousTimeOffsets(repeatedHour);
+            var repeated = Entry(1, 0, 60) with {
+                Start = new DateTimeOffset(repeatedHour, offsets.Max()),
+                End = new DateTimeOffset(repeatedHour, offsets.Min())
+            };
+            var slot = CalendarLayout.Arrange([repeated], repeatedHour, 1).Single();
+            Assert(slot.EndMinute - slot.StartMinute == (repeated.End - repeated.Start).TotalMinutes,
+                "an event in the repeated daylight-saving hour remains visible");
         }
     }
 
