@@ -12,7 +12,7 @@ on:
       version:
         description: 'Test build version (MAJOR.MINOR.PATCH)'
         required: true
-        default: '0.1.0'
+        default: '0.1.1'
 
 permissions:
   contents: read
@@ -27,7 +27,7 @@ jobs:
       - id: version
         name: Validate release version
         env:
-          TEST_VERSION: ${{ inputs.version || '0.1.0' }}
+          TEST_VERSION: ${{ inputs.version || '0.1.1' }}
         run: |
           version="$TEST_VERSION"
           publish=false
@@ -90,12 +90,15 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Run planner tests
         run: dotnet run --project windows/Core.Tests/PhDProjectManager.Core.Tests.csproj -c Release
+      - name: Test agenda selection across WPF refreshes
+        if: matrix.rid == 'win-x64'
+        run: dotnet run --project windows/App.Tests/PhDProjectManager.App.Tests.csproj -c Release
       - name: Install Inno Setup
         run: |
           if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup --version=6.7.1 --yes --no-progress
           }
-      - name: Build self-contained installer
+      - name: Build self-contained installer and Windows ZIP
         env:
           WINDOWS_CERTIFICATE_BASE64: ${{ needs.version.outputs.publish == 'true' && secrets.WINDOWS_CERTIFICATE_BASE64 || '' }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ needs.version.outputs.publish == 'true' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
@@ -108,7 +111,9 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: installer-${{ matrix.rid }}
-          path: artifacts/release/*-Setup.exe
+          path: |
+            artifacts/release/*-Setup.exe
+            artifacts/release/*.zip
           if-no-files-found: error
           compression-level: 0
 
@@ -138,14 +143,22 @@ jobs:
           pattern: installer-*
           path: release
           merge-multiple: true
-      - name: Check all three packages and generate checksums
+      - name: Verify Windows ZIPs and generate checksums for all downloads
         working-directory: release
         env:
           VERSION: ${{ needs.version.outputs.number }}
         run: |
+          for arch in x64 arm64; do
+            base="PhDProjectManager-$VERSION-win-$arch"
+            test "$(unzip -Z1 "$base.zip" | wc -l)" -eq 2
+            unzip -p "$base.zip" README.txt > /dev/null
+            unzip -p "$base.zip" "$base-Setup.exe" | cmp - "$base-Setup.exe"
+          done
           sha256sum "PhDProjectManager-$VERSION-macOS-universal.dmg" \
             "PhDProjectManager-$VERSION-win-x64-Setup.exe" \
-            "PhDProjectManager-$VERSION-win-arm64-Setup.exe" > SHA256SUMS.txt
+            "PhDProjectManager-$VERSION-win-arm64-Setup.exe" \
+            "PhDProjectManager-$VERSION-win-x64.zip" \
+            "PhDProjectManager-$VERSION-win-arm64.zip" > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
       - uses: actions/upload-artifact@v6
         with:
@@ -183,6 +196,6 @@ jobs:
               echo '- The Windows installers are unsigned.'
             fi
           } > notes.md
-          gh release create "$GITHUB_REF_NAME" *.dmg *-Setup.exe SHA256SUMS.txt \
+          gh release create "$GITHUB_REF_NAME" *.dmg *-Setup.exe *.zip SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "PhD Project Manager $GITHUB_REF_NAME" \
             --notes-file notes.md --generate-notes

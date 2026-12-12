@@ -84,9 +84,13 @@ try {
         & $signTool verify /pa $installer
         if ($LASTEXITCODE -ne 0) { throw 'Installer signature verification failed.' }
     }
+    $zip = & (Join-Path $PSScriptRoot 'package-zip.ps1') -Installer $installer
     $null = New-Item -ItemType Directory -Force -Path $destination
-    Copy-Item -LiteralPath $installer -Destination (Join-Path $destination $name) -Force
-    Write-Host "Built $(Join-Path $destination $name)"
+    foreach ($file in @($installer, $zip)) {
+        $target = Join-Path $destination ([IO.Path]::GetFileName($file))
+        Copy-Item -LiteralPath $file -Destination $target -Force
+        Write-Host "Built $target"
+    }
 }
 finally {
     if ($encodedCertificate) { $env:WINDOWS_CERTIFICATE_BASE64 = $encodedCertificate }
