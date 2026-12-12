@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <StartupObject>PhDProjectManager.Windows.MainWindow</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Use the same views without running the production startup or opening the user's database. -->
+    <Compile Include="../App/*.cs" Exclude="../App/App.xaml.cs" />
+    <ApplicationDefinition Include="../App/App.xaml" Link="App.xaml" />
+    <Page Include="../App/MainWindow.xaml" Link="MainWindow.xaml" />
+    <Resource Include="../App/App.ico" Link="App.ico" />
+    <ProjectReference Include="../Core/PhDProjectManager.Core.csproj" />
+  </ItemGroup>
+</Project>

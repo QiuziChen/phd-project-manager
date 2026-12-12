@@ -1,59 +1,157 @@
 # PhD Project Manager
 
-轻量的 macOS 博士项目管理工具：项目 → 里程碑 → 子任务，在日历上拖拽排期，时间块结束时提醒你确认「完成 / 延长」，并统计按时完成率与实际用时。
+**English** · [简体中文](README.zh-CN.md)
 
-## 运行
+PhD Project Manager is a desktop application for planning doctoral research and tracking time on macOS and Windows 11. Organize projects into milestones and tasks, schedule work on a calendar, and compare planned hours with recorded hours in weekly and monthly reviews.
 
-1. 用 Xcode 16 或更新版本打开 `PhDProjectManager.xcodeproj`
-2. 选择 `PhDProjectManager` scheme，按 ⌘R 运行
-3. 首次启动时允许通知权限，从菜单栏日历图标打开主窗口
+## macOS screenshots
 
-日常使用：运行 `./scripts/install.sh`，会编译 Release 版并安装到「应用程序」，之后从菜单栏日历图标选择 Open Main Window；改完代码再运行一次就是更新。建议在 Settings → General 中开启 Launch at login。
+[![Weekly calendar with a task tray and events color-coded by project](previews/main-calendar-light.png)](previews/main-calendar-light.png)
 
-系统要求：macOS 26 及以上。数据保存在 `~/Library/Application Support/PhDProjectManager/data.store`。
+| Project milestones and tasks | Weekly review |
+| --- | --- |
+| [![Dissertation milestones with completed, scheduled, and unscheduled tasks](previews/main-project-light.png)](previews/main-project-light.png) | [![On-time completion rate and daily comparison of planned and recorded hours](previews/main-stats-light.png)](previews/main-stats-light.png) |
 
-## 测试
+## Windows 11 screenshots
 
-```bash
-xcodebuild test -project PhDProjectManager.xcodeproj -scheme PhDProjectManager -destination 'platform=macOS'
+[![Weekly calendar with a task pane and color-coded events](previews/windows-calendar-zh-CN-light.png)](previews/windows-calendar-zh-CN-light.png)
+
+[Project milestones and tasks](previews/windows-project-zh-CN-light.png) · [Weekly review](previews/windows-stats-zh-CN-light.png)
+
+## Features
+
+- Schedule multiple sessions for a task or create a standalone event. An event can be linked to a task later, before recording work.
+- Review events when they end. Record actual hours, add progress notes, mark a linked task complete, or skip the event.
+- Use the timeline to review work sessions and task completions. Track hours and on-time completion rates in **Statistics**, and save a review note for each week or month.
+
+| Feature | macOS | Windows 11 |
+| --- | --- | --- |
+| Calendar | Weekly grid with drag-and-drop scheduling and resizing | Day and week grids, agenda lists and click-to-schedule tasks |
+| Timeline | Expandable chart grouped by project, milestone, and task | Chronological list of work sessions and task completions |
+| Background reminders | Menu bar with a pending event count | System tray with event notifications |
+
+The macOS app also includes desktop widgets, a daily report, and a breakdown of time by project.
+
+## Installation
+
+Open [GitHub Releases](https://github.com/QiuziChen/phd-project-manager/releases), select a version (`vX.Y.Z`), and download the matching file from **Assets**. Prebuilt packages include the required runtime. No development tools are needed.
+
+| System | Processor | Download |
+| --- | --- | --- |
+| macOS 26 or later | Apple silicon or Intel | `PhDProjectManager-X.Y.Z-macOS-universal.dmg` |
+| Windows 11 | Intel or AMD x64 | `PhDProjectManager-X.Y.Z-win-x64.zip` or `PhDProjectManager-X.Y.Z-win-x64-Setup.exe` |
+| Windows 11 | ARM64 | `PhDProjectManager-X.Y.Z-win-arm64.zip` or `PhDProjectManager-X.Y.Z-win-arm64-Setup.exe` |
+
+On Windows, check **Settings → System → About → System type**. To verify a download, compare its SHA-256 hash with the matching entry in `SHA256SUMS.txt`. Use `shasum -a 256` on macOS or `Get-FileHash` in PowerShell followed by the file path.
+
+If no release is available, open a successful **Desktop installers** run in [GitHub Actions](https://github.com/QiuziChen/phd-project-manager/actions). Download and extract the `desktop-X.Y.Z` artifact. This requires repository read access. These test builds lack Apple notarization and Windows publisher signatures. The operating system may block them or display a warning.
+
+### macOS
+
+1. Open the `.dmg` file and drag **PhDProjectManager.app** into **Applications**.
+2. Eject the disk image. Open the app from **Applications**.
+3. Select **PhD → Open Main Window** in the menu bar. Allow notifications for event reminders.
+
+To update, select **PhD → Quit PhD Project Manager**, then replace the app in **Applications** with the new copy. To uninstall, quit the app and move it to the Trash.
+
+### Windows 11
+
+1. If you downloaded the ZIP, extract it first. It contains the same installer and a Chinese `README.txt`. Double-click the file ending in `-Setup.exe` and follow the prompts. The installer includes .NET and installs for the current user without administrator privileges.
+2. Open **PhD Project Manager** from the Start menu.
+
+To update, right-click the system tray icon, select **Quit**, and run the new installer. To uninstall, quit the app and use **Settings → Apps → Installed apps**. For unattended installation, pass `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-` to the installer.
+
+## Interface language
+
+Choose **English** or **简体中文**. Changes take effect immediately and persist across restarts.
+
+| Platform | Setting | Default |
+| --- | --- | --- |
+| macOS | Menu bar → **PhD → Settings… → General → Language** | English |
+| Windows 11 | **Settings → Display language** | System language |
+
+## Getting started
+
+1. Create a project, add a milestone, and create a task. Set the time estimate and due date independently of the calendar schedule.
+2. Open **Calendar** and create an event. Select a task or enter a title for a standalone event.
+3. When the event ends, open **Today** to confirm the actual start and end times or skip the event. Unconfirmed events stay in **Today** for later review.
+4. Open **Timeline** to inspect recorded work. In **Statistics**, select a week or month to review totals and write a note.
+
+Windows opens to the weekly calendar. Select a day header to focus on that day, or select the month to jump to a date. Click a task to schedule it, double-click an empty time slot to create an event, or click an event to see its details and actions. In narrow windows, use the button beside the month to show the task pane.
+
+Closing the main window keeps the app running. Use the menu bar on macOS or the system tray on Windows to reopen or quit the app.
+
+### Time tracking and completion
+
+- Completing a task while recording work sets its completion time to the actual end of that session. Completing it directly uses the current time.
+- Completing a task cancels its future events. Reopening it restores those that have yet to start. Previously recorded work is retained.
+- Daily totals count only the time that falls within each day. Sessions crossing midnight are split between days. Skipped events contribute zero actual hours.
+- The on-time rate includes only completed tasks with a due date. A task counts as on time if it was completed on or before that date.
+- On macOS, the overall estimate deviation is total recorded time divided by total estimated time, minus one. It includes only tasks completed during the selected period with recorded work.
+
+## Local data
+
+Each platform stores data locally for the current user. The two apps use separate databases and do not sync automatically.
+
+| Platform | Database |
+| --- | --- |
+| macOS | `~/Library/Application Support/PhDProjectManager/data.store` |
+| Windows 11 | `%LOCALAPPDATA%\PhDProjectManager\data.db` |
+
+Uninstalling the Windows app preserves the database. A separately distributed portable build uses the same database. To run a portable build, extract the entire `-portable.zip` archive and open `PhDProjectManager.exe`.
+
+## Development
+
+Run commands from the repository root.
+
+### macOS build and tests
+
+Install Xcode with the macOS 26 SDK or later and complete its initial setup. Open [the Xcode project](macOS/PhDProjectManager.xcodeproj), select the `PhDProjectManager` scheme, and press ⌘R.
+
+The command `./scripts/install.sh` builds the app, replaces the installed copy in `/Applications`, and launches it. To run the tests without installing the app, use the following command.
+
+```
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test -project macOS/PhDProjectManager.xcodeproj -scheme PhDProjectManager -destination 'platform=macOS'
 ```
 
-作为测试宿主运行时，App 使用内存数据库且不登记通知，不会动到真实数据。
-统计页和桌面面板截图（目测布局用）：设置 `TEST_RUNNER_SNAPSHOT_DIR=<目录>` 并加 `-only-testing:PhDProjectManagerTests/Snapshots`。
+Tests use in-memory or temporary databases. Set `TEST_RUNNER_SNAPSHOT_DIR` to an existing output directory to include the optional screenshot tests.
 
-## 当前进度
+### Windows build and tests
 
-- [x] 数据模型：项目 / 里程碑 / 子任务 / 时间块 / 回顾笔记（SwiftData）
-- [x] 主窗口：项目、里程碑、任务的增删改，任务详情面板
-- [x] 周日历：全天 24 小时可滚动，每小时 56 pt（窗口较矮时缩小以保证 10:00–20:00 可见，起止时间在 Settings → General 修改），工具栏 ⌘− / ⌘= 缩放；周切换在窗口工具栏（⌘← / ⌘→ / ⌘T）。新建项目时填写名称和缩写，周历和当日安排使用「缩写 · 任务名」。从左侧把任务拖到时间轴生成时间块；拖动移动（可跨天），拖底边调整时长
-- [x] 提醒流程：时间块结束 → 通知上直接「完成」或「延长 30 分钟 / 1 小时 / 明天同一时段 / 自定义」
-- [x] 未响应的提醒保留为「待确认」，菜单栏图标显示待确认数量
-- [x] 每日汇报（默认 18:00，可在 设置 中修改；⇧⌘R 随时打开）
-- [x] 统计页与每周 / 每月回顾：完成数、按时完成率、计划与实际用时（每日柱状图，悬停查看）、各项目用时、估时准确度、拖延 / 逾期 / 下期到期列表
-- [x] 单元测试（Swift Testing）：排期、完成、延长、统计计算、回顾笔记、旧数据库升级
-- [x] 桌面小组件：Week（4×3 格）、Today（2×3 格）、Projects（4×3 格，按里程碑列出子任务，可直接勾选完成）。和系统小组件一样：按住任意位置拖动，拖动时显示落点，松手吸附到小组件网格、屏幕边距或其他小组件旁（间距 12 pt），不会重叠；点击打开主窗口（点时间块进入确认，点项目进入项目页）。Settings → Desktop Widgets 可调单位尺寸、外观（跟随系统 / 浅色 / 深色）、背景不透明度（0–100%）、层级，或重置布局。
-- [x] 应用在菜单栏后台运行，不显示 Dock 图标。关闭主窗口后仍会提醒，可通过菜单栏打开主窗口、设置或完全退出。
-- [x] 登录时自动启动（Settings → General）
-- [x] 界面：默认深色（Settings → General → Appearance 可选 System / Light / Dark，小组件默认跟随）；字号可在 Settings → General → Text size 选 Standard / Large（默认）/ Extra Large（SwiftUI 的动态字体在 macOS 上不生效，App 自带一套字号）；项目色使用通过色盲校验的 6 色色板（橙、红保留给「待确认」「逾期」），旧颜色启动时自动映射；设置分为 General / Reminders / Desktop Widgets 三页
-- [x] 回顾笔记：统计页底部每周 / 每月一条，自动保存；可插入模板和本期数据摘要；往期笔记可点击跳转；周五到周日的每日汇报里有「写本周回顾」入口
-
-## 规则说明
-
-- **计划完成时间**：手动设定，或取原计划时间块（非延长块）的最晚结束时间
-- **完成**：响应某个时间块时视为按时，完成时间 = 该块结束时间；提前勾选时完成时间 = 勾选时刻
-- **延长**：当前块标记为「已延长」，并新增一个时间块（可以跨日）
-- **实际用时**：所有已确认时间块的时长之和；**实际完成时间**：最终确认完成的时刻
-- **撤销完成**：恢复完成时确认的时间块和被取消的未来时间块
-- **统计口径**：时间块按开始时间归入某天；计划用时 = 非延长、未取消的时间块；按时完成率只计有计划完成时间的任务；估时偏差 = Σ实际 / Σ预计 − 1
-
-## 代码结构
+Install the .NET 10 SDK on Windows 11. The first command starts the app. The other two test the core logic, SQLite storage and agenda selection in WPF using isolated databases.
 
 ```
-PhDProjectManager/
-  App/          入口、全局状态、数据库
-  Models/       SwiftData 模型、Scheduler（完成/延长/排期等业务逻辑）
-  Services/     NotificationService（提醒、通知按钮响应、菜单栏待确认数量）
-                DesktopPanelController（桌面面板窗口：层级、位置、显示/隐藏）
-  Support/      颜色、日期格式等工具
-  Views/        主窗口、项目详情、任务编辑、日历、今日、每日汇报、统计、桌面面板、设置
+dotnet run --project windows/App/PhDProjectManager.csproj
+dotnet run --project windows/Core.Tests/PhDProjectManager.Core.Tests.csproj -c Release
+dotnet run --project windows/App.Tests/PhDProjectManager.App.Tests.csproj -c Release
 ```
+
+### Packaging and releases
+
+The [Desktop installers workflow](.github/workflows/release.yml) builds and tests the macOS disk image and both Windows installers. It verifies that each ZIP contains the matching installer. Branch builds and manual runs produce a `desktop-X.Y.Z` artifact. Pushing a `vX.Y.Z` tag publishes the five downloads and `SHA256SUMS.txt` to one GitHub Release after the checks pass.
+
+For local builds, run the appropriate commands on each platform. The output directory is `artifacts/release/`.
+
+**macOS** requires Xcode as described above.
+
+```
+./macOS/scripts/package.sh 0.1.1
+```
+
+**Windows** requires PowerShell 7.2 or later, the .NET 10 SDK, and Inno Setup 6.3 or later.
+
+```
+./windows/installer/package.ps1 -Version 0.1.1 -RuntimeId win-x64
+./windows/installer/package.ps1 -Version 0.1.1 -RuntimeId win-arm64
+```
+
+#### Optional release signing
+
+Configure the following GitHub Actions secrets for tagged releases. Local packaging scripts accept the same names as environment variables. Configure all values for each platform to be signed.
+
+| Platform | Credentials |
+| --- | --- |
+| macOS | Developer ID Application certificate and private key in a Base64-encoded P12 (`MACOS_CERTIFICATE_BASE64`, `MACOS_CERTIFICATE_PASSWORD`) and an App Store Connect team API key for notarization (`APPLE_API_KEY_BASE64` for the encoded P8 file, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`) |
+| Windows | Code-signing certificate and private key in a Base64-encoded PFX (`WINDOWS_CERTIFICATE_BASE64`, `WINDOWS_CERTIFICATE_PASSWORD`). Signing requires Windows SDK SignTool. |
+
+With no credentials for a platform, macOS builds use an ad hoc signature without notarization and Windows packages are unsigned. Incomplete credentials stop the build.
