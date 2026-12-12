@@ -12,6 +12,12 @@ PhD Project Manager is a desktop application for planning doctoral research and 
 | --- | --- |
 | [![Dissertation milestones with completed, scheduled, and unscheduled tasks](previews/main-project-light.png)](previews/main-project-light.png) | [![On-time completion rate and daily comparison of planned and recorded hours](previews/main-stats-light.png)](previews/main-stats-light.png) |
 
+## Windows 11 screenshots
+
+[![Weekly calendar with a task pane and color-coded events](previews/windows-calendar-zh-CN-light.png)](previews/windows-calendar-zh-CN-light.png)
+
+[Project milestones and tasks](previews/windows-project-zh-CN-light.png) · [Weekly review](previews/windows-stats-zh-CN-light.png)
+
 ## Features
 
 - Schedule multiple sessions for a task or create a standalone event. An event can be linked to a task later, before recording work.
@@ -20,7 +26,7 @@ PhD Project Manager is a desktop application for planning doctoral research and 
 
 | Feature | macOS | Windows 11 |
 | --- | --- | --- |
-| Calendar | Weekly grid with drag-and-drop scheduling and resizing | Daily and weekly agenda lists |
+| Calendar | Weekly grid with drag-and-drop scheduling and resizing | Day and week grids, agenda lists and click-to-schedule tasks |
 | Timeline | Expandable chart grouped by project, milestone, and task | Chronological list of work sessions and task completions |
 | Background reminders | Menu bar with a pending event count | System tray with event notifications |
 
@@ -33,8 +39,8 @@ Open [GitHub Releases](https://github.com/QiuziChen/phd-project-manager/releases
 | System | Processor | Download |
 | --- | --- | --- |
 | macOS 26 or later | Apple silicon or Intel | `PhDProjectManager-X.Y.Z-macOS-universal.dmg` |
-| Windows 11 | Intel or AMD x64 | `PhDProjectManager-X.Y.Z-win-x64-Setup.exe` |
-| Windows 11 | ARM64 | `PhDProjectManager-X.Y.Z-win-arm64-Setup.exe` |
+| Windows 11 | Intel or AMD x64 | `PhDProjectManager-X.Y.Z-win-x64.zip` or `PhDProjectManager-X.Y.Z-win-x64-Setup.exe` |
+| Windows 11 | ARM64 | `PhDProjectManager-X.Y.Z-win-arm64.zip` or `PhDProjectManager-X.Y.Z-win-arm64-Setup.exe` |
 
 On Windows, check **Settings → System → About → System type**. To verify a download, compare its SHA-256 hash with the matching entry in `SHA256SUMS.txt`. Use `shasum -a 256` on macOS or `Get-FileHash` in PowerShell followed by the file path.
 
@@ -50,7 +56,7 @@ To update, select **PhD → Quit PhD Project Manager**, then replace the app in 
 
 ### Windows 11
 
-1. Double-click the matching `Setup.exe` and follow the prompts. The installer includes .NET and installs for the current user without administrator privileges.
+1. If you downloaded the ZIP, extract it first. It contains the same installer and a Chinese `README.txt`. Double-click the file ending in `-Setup.exe` and follow the prompts. The installer includes .NET and installs for the current user without administrator privileges.
 2. Open **PhD Project Manager** from the Start menu.
 
 To update, right-click the system tray icon, select **Quit**, and run the new installer. To uninstall, quit the app and use **Settings → Apps → Installed apps**. For unattended installation, pass `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-` to the installer.
@@ -70,6 +76,8 @@ Choose **English** or **简体中文**. Changes take effect immediately and pers
 2. Open **Calendar** and create an event. Select a task or enter a title for a standalone event.
 3. When the event ends, open **Today** to confirm the actual start and end times or skip the event. Unconfirmed events stay in **Today** for later review.
 4. Open **Timeline** to inspect recorded work. In **Statistics**, select a week or month to review totals and write a note.
+
+Windows opens to the weekly calendar. Select a day header to focus on that day, or select the month to jump to a date. Click a task to schedule it, double-click an empty time slot to create an event, or click an event to see its details and actions. In narrow windows, use the button beside the month to show the task pane.
 
 Closing the main window keeps the app running. Use the menu bar on macOS or the system tray on Windows to reopen or quit the app.
 
@@ -110,30 +118,31 @@ Tests use in-memory or temporary databases. Set `TEST_RUNNER_SNAPSHOT_DIR` to an
 
 ### Windows build and tests
 
-Install the .NET 10 SDK on Windows 11. The first command starts the WPF app. The second runs the core logic and SQLite tests.
+Install the .NET 10 SDK on Windows 11. The first command starts the app. The other two test the core logic, SQLite storage and agenda selection in WPF using isolated databases.
 
 ```
 dotnet run --project windows/App/PhDProjectManager.csproj
 dotnet run --project windows/Core.Tests/PhDProjectManager.Core.Tests.csproj -c Release
+dotnet run --project windows/App.Tests/PhDProjectManager.App.Tests.csproj -c Release
 ```
 
 ### Packaging and releases
 
-The [Desktop installers workflow](.github/workflows/release.yml) builds and tests all three packages. Branch builds and manual runs produce a `desktop-X.Y.Z` artifact. Pushing a `vX.Y.Z` tag publishes the packages and `SHA256SUMS.txt` to one GitHub Release after the checks pass.
+The [Desktop installers workflow](.github/workflows/release.yml) builds and tests the macOS disk image and both Windows installers. It verifies that each ZIP contains the matching installer. Branch builds and manual runs produce a `desktop-X.Y.Z` artifact. Pushing a `vX.Y.Z` tag publishes the five downloads and `SHA256SUMS.txt` to one GitHub Release after the checks pass.
 
 For local builds, run the appropriate commands on each platform. The output directory is `artifacts/release/`.
 
 **macOS** requires Xcode as described above.
 
 ```
-./macOS/scripts/package.sh 0.1.0
+./macOS/scripts/package.sh 0.1.1
 ```
 
 **Windows** requires PowerShell 7.2 or later, the .NET 10 SDK, and Inno Setup 6.3 or later.
 
 ```
-./windows/installer/package.ps1 -Version 0.1.0 -RuntimeId win-x64
-./windows/installer/package.ps1 -Version 0.1.0 -RuntimeId win-arm64
+./windows/installer/package.ps1 -Version 0.1.1 -RuntimeId win-x64
+./windows/installer/package.ps1 -Version 0.1.1 -RuntimeId win-arm64
 ```
 
 #### Optional release signing

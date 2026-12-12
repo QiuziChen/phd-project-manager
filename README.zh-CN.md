@@ -12,6 +12,12 @@ PhD Project Manager 是一款面向博士研究的桌面项目管理与工时记
 | --- | --- |
 | [![博士论文各里程碑下已完成、已排期和未排期的任务](previews/main-project-zh-CN-light.png)](previews/main-project-zh-CN-light.png) | [![本周任务按时完成率及每日计划工时与实际工时对比](previews/main-stats-zh-CN-light.png)](previews/main-stats-zh-CN-light.png) |
 
+## Windows 11 界面预览
+
+[![Windows 周日历、任务栏与按项目着色的时间块](previews/windows-calendar-zh-CN-light.png)](previews/windows-calendar-zh-CN-light.png)
+
+[项目与里程碑](previews/windows-project-zh-CN-light.png) · [每周回顾](previews/windows-stats-zh-CN-light.png)
+
 ## 主要功能
 
 - 为同一任务安排多个工作时段，也可先创建独立事件，在记录工时前再关联任务。
@@ -20,7 +26,7 @@ PhD Project Manager 是一款面向博士研究的桌面项目管理与工时记
 
 | 功能 | macOS | Windows 11 |
 | --- | --- | --- |
-| 日历 | 周视图，支持拖动排期和调整事件时长 | 按日或周查看日程列表 |
+| 日历 | 周视图，支持拖动排期和调整事件时长 | 日、周时间网格与日程列表，支持点击任务排期 |
 | 时间轴 | 按项目、里程碑和任务分组，可逐级展开 | 按时间排列的工作记录和任务完成记录 |
 | 后台提醒 | 菜单栏显示待确认事件数量 | 系统托盘提供事件通知 |
 
@@ -33,8 +39,8 @@ macOS 版还提供桌面小组件、每日汇报和分项目工时统计。
 | 操作系统 | 处理器 | 安装包 |
 | --- | --- | --- |
 | macOS 26 或更高版本 | Apple 芯片或 Intel | `PhDProjectManager-X.Y.Z-macOS-universal.dmg` |
-| Windows 11 | Intel 或 AMD x64 | `PhDProjectManager-X.Y.Z-win-x64-Setup.exe` |
-| Windows 11 | ARM64 | `PhDProjectManager-X.Y.Z-win-arm64-Setup.exe` |
+| Windows 11 | Intel 或 AMD x64 | `PhDProjectManager-X.Y.Z-win-x64.zip` 或 `PhDProjectManager-X.Y.Z-win-x64-Setup.exe` |
+| Windows 11 | ARM64 | `PhDProjectManager-X.Y.Z-win-arm64.zip` 或 `PhDProjectManager-X.Y.Z-win-arm64-Setup.exe` |
 
 在 Windows 中，可通过“设置 → 系统 → 系统信息 → 系统类型”查看处理器架构。如需校验下载文件，请在 macOS 终端中使用 `shasum -a 256`，或在 Windows PowerShell 中使用 `Get-FileHash`，命令后接文件路径。将结果与 `SHA256SUMS.txt` 中对应文件的校验值比对。
 
@@ -50,7 +56,7 @@ macOS 版还提供桌面小组件、每日汇报和分项目工时统计。
 
 ### Windows 11
 
-1. 双击与处理器架构匹配的 `Setup.exe`，按提示完成安装。安装包内含 .NET 运行时，仅为当前用户安装，无需管理员权限。
+1. 如果下载了 ZIP，请先解压，里面有对应的安装程序和中文说明 `README.txt`。双击以 `-Setup.exe` 结尾的文件，按提示完成安装。安装包内含 .NET 运行时，仅为当前用户安装，无需管理员权限。
 2. 从开始菜单打开 **PhD Project Manager**。
 
 升级时，右键点击系统托盘图标，选择“退出”，然后运行新版安装包。卸载时，退出应用并前往“设置 → 应用 → 已安装的应用”。如需静默安装，可向安装程序传入参数 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-`。
@@ -70,6 +76,8 @@ macOS 版还提供桌面小组件、每日汇报和分项目工时统计。
 2. 在“日历”中新建事件。选择关联任务，或填写标题创建独立事件。
 3. 事件结束后，在“今天”中确认实际起止时间或标记为“本次未做”。待确认事件会保留在“今天”，可稍后处理。
 4. 在“时间轴”中查看工作记录。在“统计”中选择周或月，查看汇总数据并撰写回顾笔记。
+
+Windows 版启动时打开周日历。点击日期列标题可查看当天安排，点击月份可跳转到指定日期。点击左侧任务可为它排期，双击空白时段可按所选时间新建事件。点击事件查看详情和可用操作。窗口较窄时任务栏会自动收起，点击月份左侧的按钮可以展开。
 
 关闭主窗口后，应用继续在后台运行。可通过 macOS 菜单栏或 Windows 系统托盘重新打开主窗口或退出应用。
 
@@ -110,30 +118,31 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test -projec
 
 ### Windows 构建与测试
 
-在 Windows 11 上安装 .NET 10 SDK。第一条命令启动 WPF 应用，第二条命令运行核心逻辑和 SQLite 测试。
+在 Windows 11 上安装 .NET 10 SDK。第一条命令启动应用，后两条命令使用独立数据库测试核心逻辑、SQLite 存储和 WPF 日程列表的选择行为。
 
 ```
 dotnet run --project windows/App/PhDProjectManager.csproj
 dotnet run --project windows/Core.Tests/PhDProjectManager.Core.Tests.csproj -c Release
+dotnet run --project windows/App.Tests/PhDProjectManager.App.Tests.csproj -c Release
 ```
 
 ### 打包与发布
 
-[Desktop installers 工作流](.github/workflows/release.yml) 构建并测试三个安装包。分支构建和手动运行会生成 `desktop-X.Y.Z` 构建产物。推送格式为 `vX.Y.Z` 的标签后，工作流会在检查通过后将三个安装包和 `SHA256SUMS.txt` 发布到同一个 GitHub Release。
+[Desktop installers 工作流](.github/workflows/release.yml) 构建并测试 macOS 磁盘映像和两个 Windows 安装程序，再逐一核对 ZIP 中的安装程序。分支构建和手动运行会生成 `desktop-X.Y.Z` 构建产物。推送格式为 `vX.Y.Z` 的标签后，工作流会在检查通过后将这五个文件和 `SHA256SUMS.txt` 发布到同一个 GitHub Release。
 
 在本地打包时，请在对应平台上运行以下命令。默认输出目录为 `artifacts/release/`。
 
 **macOS** 需要上文所述的 Xcode 环境。
 
 ```
-./macOS/scripts/package.sh 0.1.0
+./macOS/scripts/package.sh 0.1.1
 ```
 
 **Windows** 需要 PowerShell 7.2 或更高版本、.NET 10 SDK 和 Inno Setup 6.3 或更高版本。
 
 ```
-./windows/installer/package.ps1 -Version 0.1.0 -RuntimeId win-x64
-./windows/installer/package.ps1 -Version 0.1.0 -RuntimeId win-arm64
+./windows/installer/package.ps1 -Version 0.1.1 -RuntimeId win-x64
+./windows/installer/package.ps1 -Version 0.1.1 -RuntimeId win-arm64
 ```
 
 #### 发布签名（可选）
