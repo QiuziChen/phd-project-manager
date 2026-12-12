@@ -30,7 +30,7 @@ function Invoke-Setup([string] $file, [switch] $wizard) {
     if (!$wizard) { $argsList += @('/VERYSILENT', '/SP-', '/SUPPRESSMSGBOXES', '/NORESTART') }
     $result = Start-Process -FilePath $file -ArgumentList $argsList -PassThru
     try {
-        if ($wizard) { Invoke-UIAutomation 'test-setup-wizard.ps1' }
+        if ($wizard) { & (Join-Path $PSScriptRoot 'test-setup-wizard.ps1') -SetupProcessId $result.Id }
         if (!$result.WaitForExit(120000)) {
             $result.Kill($true)
             throw "Installer timed out: $file"
@@ -44,19 +44,20 @@ function Invoke-Setup([string] $file, [switch] $wizard) {
     finally { $result.Dispose() }
 }
 
-function Invoke-UIAutomation([string] $scriptName, [string[]] $arguments = @()) {
+function Select-ChineseInWindow([long] $handle) {
     $client = [Diagnostics.ProcessStartInfo]::new('powershell.exe')
     $client.UseShellExecute = $false
-    foreach ($arg in (@('-NoProfile', '-NonInteractive', '-File', (Join-Path $PSScriptRoot $scriptName)) + $arguments)) {
+    foreach ($arg in @('-NoProfile', '-NonInteractive', '-File', (Join-Path $PSScriptRoot 'select-test-language.ps1'),
+                       '-WindowHandle', $handle.ToString(), '-LanguageName', '简体中文')) {
         $client.ArgumentList.Add($arg)
     }
     $test = [Diagnostics.Process]::Start($client)
     try {
-        if (!$test.WaitForExit(105000)) {
+        if (!$test.WaitForExit(45000)) {
             $test.Kill($true)
-            throw "Windows UI Automation timed out: $scriptName"
+            throw 'Windows UI Automation timed out while selecting the language.'
         }
-        if ($test.ExitCode -ne 0) { throw "Windows UI Automation failed: $scriptName" }
+        if ($test.ExitCode -ne 0) { throw 'Could not select Simplified Chinese in the language picker.' }
     }
     finally { $test.Dispose() }
 }
@@ -82,7 +83,7 @@ function Test-AppLaunch([string] $expectedTitle, [switch] $selectChinese, [switc
             if (!$interactiveDesktop -and (Test-Path $database) -and !$app.WaitForExit(1500)) { return }
             if ($interactiveDesktop -and $app.MainWindowHandle -ne [IntPtr]::Zero -and (Test-Path $database)) {
                 if ($selectChinese) {
-                    Invoke-UIAutomation 'select-test-language.ps1' @('-WindowHandle', $app.MainWindowHandle.ToString(), '-LanguageName', '简体中文')
+                    Select-ChineseInWindow $app.MainWindowHandle.ToInt64()
                     Write-Host 'Selected Simplified Chinese in application settings.'
                     $selectChinese = $false
                 }
