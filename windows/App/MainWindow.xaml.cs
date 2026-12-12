@@ -1,0 +1,248 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Threading;
+using PhDProjectManager.Core;
+using Forms = System.Windows.Forms;
+
+namespace PhDProjectManager.Windows;
+
+internal enum Section { Today, Calendar, Projects, Timeline, Statistics, Settings }
+
+public partial class MainWindow : Window
+{
+    private readonly PlannerStore store;
+    private readonly Forms.NotifyIcon tray;
+    private readonly System.Drawing.Icon trayIcon;
+    private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(25) };
+    private readonly HashSet<(long,DateTimeOffset)> reminded = new();
+    private readonly CultureInfo systemCulture = CultureInfo.CurrentUICulture;
+    private Section section;
+    private DateTime calendarDate = DateTime.Today;
+    private DateTime timelineDate = DateTime.Today;
+    private DateTime statisticsDate = DateTime.Today;
+    private bool weekCalendar = true;
+    private bool monthStatistics;
+    private bool closing;
+    private string language;
+    private bool zh;
+    private bool remindersEnabled;
+    private DateTime renderedDay;
+    private long[] renderedPending = [];
+    private Snapshot data;
+    private string T(string english, string chinese) => zh ? chinese : english;
+
+    internal MainWindow(PlannerStore planner)
+    {
+        InitializeComponent();
+        store = planner;
+        language = store.GetSetting("language") ?? "system";
+        remindersEnabled = store.GetSetting("reminders") != "off";
+        data = store.Read();
+        using var icon = Application.GetResourceStream(new Uri("App.ico", UriKind.Relative))!.Stream;
+        using var image = new System.Drawing.Icon(icon);
+        trayIcon = (System.Drawing.Icon)image.Clone();
+        tray = new Forms.NotifyIcon { Icon = trayIcon, Visible = true };
+        tray.DoubleClick += (_, _) => Dispatcher.InvokeAsync(BringForward);
+        tray.BalloonTipClicked += (_, _) => Dispatcher.InvokeAsync(() => { Navigate(Section.Today); BringForward(); });
+        Closing += OnClosing;
+        Application.Current.SessionEnding += (_, _) => closing = true;
+        Closed += (_, _) => { clock.Stop(); tray.Visible = false; tray.ContextMenuStrip?.Dispose(); tray.Dispose(); trayIcon.Dispose(); };
+        ApplyLanguage();
+        clock.Tick += (_, _) => Run(Tick);
+        clock.Start();
+        Run(Tick);
+    }
+
+    private void ApplyLanguage()
+    {
+        zh = language == "zh-Hans" || language == "system" && systemCulture.TwoLetterISOLanguageName == "zh";
+        var culture = CultureInfo.GetCultureInfo(zh ? "zh-CN" : "en-US");
+        CultureInfo.CurrentCulture = culture;
+        CultureInfo.CurrentUICulture = culture;
+        Language = XmlLanguage.GetLanguage(culture.IetfLanguageTag);
+        Brand.Text = T("Project Manager", "项目管理");
+        Title = T("PhD Project Manager", "博士项目管理");
+        RefreshTray(Pending().Length);
+        var old = tray.ContextMenuStrip;
+        var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add(T("Open planner", "打开项目管理"), null, (_, _) => BringForward());
+        menu.Items.Add(T("Quit", "退出"), null, (_, _) => { closing = true; Close(); });
+        tray.ContextMenuStrip = menu;
+        old?.Dispose();
+        Navigate(section);
+    }
+
+    internal void BringForward()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        Run(Refresh);
+    }
+
+    private void OnClosing(object? sender, CancelEventArgs e)
+    {
+        if (closing || Application.Current.Dispatcher.HasShutdownStarted) return;
+        e.Cancel = true;
+        Hide();
+    }
+
+    private PlannerEvent[] Pending() => data.Events.Where(e => e.Status == EventStatus.Planned && e.End <= DateTimeOffset.Now)
+        .OrderBy(e => e.End).ToArray();
+
+    private void Tick()
+    {
+        var pending = Pending();
+        RefreshTray(pending.Length);
+        if (remindersEnabled)
+        {
+            var fresh = pending.Where(e => !reminded.Contains((e.Id,e.End))).ToArray();
+            if (fresh.Length > 0)
+            {
+                foreach (var e in fresh) reminded.Add((e.Id,e.End));
+                var title = T("Work awaiting confirmation", "有工时待确认");
+                var body = fresh.Length == 1 ? fresh[0].Title : T($"{fresh.Length} calendar events", $"{fresh.Length} 个日历事件");
+                tray.ShowBalloonTip(5000, title, body, Forms.ToolTipIcon.Info);
+            }
+        }
+        if (IsEnabled && section is (Section.Today or Section.Calendar) &&
+            (renderedDay != DateTime.Today || !renderedPending.SequenceEqual(pending.Select(e => e.Id))))
+            Refresh();
+    }
+
+    private void RefreshTray(int pending)
+    {
+        tray.Text = pending == 0 ? Title : T($"{pending} awaiting confirmation", $"{pending} 个事件待确认");
+    }
+
+    private string SectionName(Section s) => s switch
+    {
+        Section.Today => T("Today", "今天"), Section.Calendar => T("Calendar", "日历"),
+        Section.Projects => T("Projects", "项目"), Section.Timeline => T("Timeline", "时间轴"),
+        Section.Statistics => T("Statistics", "统计"), _ => T("Settings", "设置")
+    };
+
+    private void Navigate(Section next)
+    {
+        section = next;
+        Heading.Text = SectionName(section);
+        Navigation.Children.Clear();
+        PreferencesNav.Children.Clear();
+        foreach (var item in Enum.GetValues<Section>())
+        {
+            var button = Btn(SectionName(item), () => Navigate(item), item == next);
+            AutomationProperties.SetAutomationId(button, "Nav" + item);
+            button.HorizontalContentAlignment = HorizontalAlignment.Left;
+            button.Padding = new Thickness(12,9,12,9);
+            if (item != next) { button.Background = Brushes.Transparent; button.BorderThickness = new Thickness(0); }
+            (item == Section.Settings ? PreferencesNav : Navigation).Children.Add(button);
+        }
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        data = store.Read();
+        renderedDay = DateTime.Today;
+        renderedPending = Pending().Select(e => e.Id).ToArray();
+        RefreshTray(renderedPending.Length);
+        PageHost.Content = section switch
+        {
+            Section.Today => TodayPage(), Section.Calendar => CalendarPage(), Section.Projects => ProjectsPage(),
+            Section.Timeline => TimelinePage(), Section.Statistics => StatisticsPage(), _ => SettingsPage()
+        };
+    }
+
+    private FrameworkElement SettingsPage()
+    {
+        var panel = new StackPanel { MaxWidth = 480, HorizontalAlignment = HorizontalAlignment.Left };
+        panel.Children.Add(Sub(T("Display language", "界面语言")));
+        var langs = new[] { ("system", T("System language", "跟随系统")), ("en", "English"), ("zh-Hans", "简体中文") };
+        var picker = new ComboBox { ItemsSource = langs.Select(l => l.Item2), SelectedIndex = Array.FindIndex(langs,l => l.Item1 == language), MinWidth = 180 };
+        AutomationProperties.SetAutomationId(picker, "DisplayLanguage");
+        picker.SelectionChanged += (_, _) => Run(() =>
+        {
+            if (picker.SelectedIndex < 0) return;
+            var value = langs[picker.SelectedIndex].Item1;
+            store.SetSetting("language", value);
+            language = value;
+            ApplyLanguage();
+        });
+        panel.Children.Add(picker);
+        panel.Children.Add(Sub(T("Reminders", "提醒")));
+        var enabled = new CheckBox { Content = T("Notify me when a scheduled event ends", "日历事件结束后提醒我"), IsChecked = remindersEnabled };
+        enabled.Click += (_, _) => Run(() => {
+            store.SetSetting("reminders", enabled.IsChecked == true ? "on" : "off");
+            remindersEnabled = enabled.IsChecked == true;
+        });
+        panel.Children.Add(enabled);
+        panel.Children.Add(Hint(T("Closing the window leaves the planner in the system tray. To exit, choose Quit from the tray menu.",
+            "关闭窗口后，应用会在系统托盘中继续运行。要完全退出，请在托盘菜单中选择“退出”。")));
+        var version = typeof(App).Assembly.GetName().Version;
+        panel.Children.Add(Hint(T("Version ", "版本 ") + version?.ToString(3)));
+        return panel;
+    }
+
+    private Button Btn(string label, Action action, bool accent = false)
+    {
+        var button = new Button { Content = label };
+        if (accent)
+        {
+            button.Background = (Brush)FindResource("Accent");
+            button.Foreground = Brushes.White;
+            button.BorderBrush = button.Background;
+        }
+        button.Click += (_, _) => Run(action);
+        return button;
+    }
+
+    private void Run(Action action)
+    {
+        try { action(); }
+        catch (Exception error)
+        {
+            var owner = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive && w.IsVisible);
+            var message = T("Could not complete the operation. Check the selected item and values.", "操作未完成，请检查所选条目和输入值。")
+                + "\n\n" + error.Message;
+            if (owner == null) MessageBox.Show(message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            else MessageBox.Show(owner, message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private static TextBlock Sub(string title) => new() { Text = title, FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0,12,0,8) };
+    private TextBlock Hint(string text) => new() { Text = text, Foreground = (Brush)FindResource("Muted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,9,0,12) };
+    private static WrapPanel Bar(params UIElement[] items)
+    {
+        var panel = new WrapPanel { Margin = new Thickness(0,0,0,5) };
+        foreach (var item in items) panel.Children.Add(item);
+        return panel;
+    }
+
+    private static DataGrid Table(IEnumerable<object> items, params (string header,string path,double width)[] cols)
+    {
+        var grid = new DataGrid { ItemsSource = items };
+        foreach (var c in cols)
+        {
+            grid.Columns.Add(new DataGridTextColumn { Header = c.header, Binding = new Binding(c.path),
+                Width = c.width == 0 ? new DataGridLength(1,DataGridLengthUnitType.Star) : new DataGridLength(c.width) });
+        }
+        return grid;
+    }
+
+    private static ScrollViewer Scroll(UIElement child) => new() { Content = child, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private static DateTime Monday(DateTime day) => day.Date.AddDays(-((int)day.DayOfWeek + 6) % 7);
+    private static DateTimeOffset At(DateTime date) => new(DateTime.SpecifyKind(date,DateTimeKind.Local));
+    private string Day(DateTime day) => day.ToString(T("ddd, MMM d", "M月d日 ddd"));
+    private string Stamp(DateTimeOffset date) => date.LocalDateTime.ToString(T("MMM d HH:mm","M月d日 HH:mm"));
+    private string Hours(TimeSpan time) => T($"{time.TotalHours:0.##} h", $"{time.TotalHours:0.##} 小时");
+    private bool Confirm(string message) => MessageBox.Show(this,message,Title,MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No) == MessageBoxResult.Yes;
+}

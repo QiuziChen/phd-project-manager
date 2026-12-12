@@ -4,3 +4,9 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 *.xcscmblueprint
+
+# Windows .NET build outputs and local IDE settings
+windows/**/bin/
+windows/**/obj/
+windows/.vs/
+artifacts/

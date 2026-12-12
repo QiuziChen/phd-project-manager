@@ -1,59 +1,126 @@
 # PhD Project Manager
 
-轻量的 macOS 博士项目管理工具：项目 → 里程碑 → 子任务，在日历上拖拽排期，时间块结束时提醒你确认「完成 / 延长」，并统计按时完成率与实际用时。
+**English** · [简体中文](README.zh-CN.md)
 
-## 运行
+PhD Project Manager is a desktop application for planning doctoral research and tracking time on macOS and Windows 11. Organize projects into milestones and tasks, schedule work on a calendar, and compare planned hours with recorded hours in weekly and monthly reviews.
 
-1. 用 Xcode 16 或更新版本打开 `PhDProjectManager.xcodeproj`
-2. 选择 `PhDProjectManager` scheme，按 ⌘R 运行
-3. 首次启动时允许通知权限，从菜单栏日历图标打开主窗口
+## macOS screenshots
 
-日常使用：运行 `./scripts/install.sh`，会编译 Release 版并安装到「应用程序」，之后从菜单栏日历图标选择 Open Main Window；改完代码再运行一次就是更新。建议在 Settings → General 中开启 Launch at login。
+[![Weekly calendar with a task tray and events color-coded by project](previews/main-calendar-light.png)](previews/main-calendar-light.png)
 
-系统要求：macOS 26 及以上。数据保存在 `~/Library/Application Support/PhDProjectManager/data.store`。
+| Project milestones and tasks | Weekly review |
+| --- | --- |
+| [![Dissertation milestones with completed, scheduled, and unscheduled tasks](previews/main-project-light.png)](previews/main-project-light.png) | [![On-time completion rate and daily comparison of planned and recorded hours](previews/main-stats-light.png)](previews/main-stats-light.png) |
 
-## 测试
+## Features
 
-```bash
-xcodebuild test -project PhDProjectManager.xcodeproj -scheme PhDProjectManager -destination 'platform=macOS'
+- Schedule multiple sessions for a task or create a standalone event. An event can be linked to a task later, before recording work.
+- Review events when they end. Record actual hours, add progress notes, mark a linked task complete, or skip the event.
+- Use the timeline to review work sessions and task completions. Track hours and on-time completion rates in **Statistics**, and save a review note for each week or month.
+
+| Feature | macOS | Windows 11 |
+| --- | --- | --- |
+| Calendar | Weekly grid with drag-and-drop scheduling and resizing | Daily and weekly agenda lists |
+| Timeline | Expandable chart grouped by project, milestone, and task | Chronological list of work sessions and task completions |
+| Background reminders | Menu bar with a pending event count | System tray with event notifications |
+
+The macOS app also includes desktop widgets, a daily report, and a breakdown of time by project.
+
+## Installation
+
+### macOS
+
+Requires macOS 26 or later and Xcode with the macOS 26 SDK or later. Open Xcode once to complete its initial setup.
+
+1. Download or clone the repository. In Terminal, run the following command from the repository root.
+
+   ```
+   ./scripts/install.sh
+   ```
+
+2. The script builds the release configuration, installs `/Applications/PhDProjectManager.app`, and launches it. Select **PhD → Open Main Window** in the menu bar.
+3. Allow notifications to receive reminders when events end.
+
+To update, download the new source or pull the latest changes and run the installation script again.
+
+### Windows 11
+
+The installer includes the .NET runtime and installs the app for the current user without administrator privileges. If a Windows release is unavailable, follow the [instructions for running from source](#windows-build-and-tests).
+
+1. Check **Settings → System → About → System type** in Windows.
+2. In [GitHub Releases](https://github.com/QiuziChen/phd-project-manager/releases), open a `windows-vX.Y.Z` release. Download the installer for the processor architecture and `SHA256SUMS.txt` from **Assets**.
+
+   | Processor | Installer |
+   | --- | --- |
+   | Intel or AMD x64 | `PhDProjectManager-X.Y.Z-win-x64-Setup.exe` |
+   | ARM64 | `PhDProjectManager-X.Y.Z-win-arm64-Setup.exe` |
+
+3. Use PowerShell’s `Get-FileHash` to compare the installer’s SHA-256 hash with the matching entry in `SHA256SUMS.txt`. Run the installer if the hashes match, then open **PhD Project Manager** from the Start menu.
+
+To update, right-click the system tray icon, select **Quit**, and run the new installer. For unattended installation, pass `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-` to the installer.
+
+If using a separate `-portable.zip` package, extract the entire archive and run `PhDProjectManager.exe` from the extracted folder.
+
+## Interface language
+
+Choose **English** or **简体中文**. Changes take effect immediately and persist across restarts.
+
+| Platform | Setting | Default |
+| --- | --- | --- |
+| macOS | Menu bar → **PhD → Settings… → General → Language** | English |
+| Windows 11 | **Settings → Display language** | System language |
+
+## Getting started
+
+1. Create a project, add a milestone, and create a task. Set the time estimate and due date independently of the calendar schedule.
+2. Open **Calendar** and create an event. Select a task or enter a title for a standalone event.
+3. When the event ends, open **Today** to confirm the actual start and end times or skip the event. Unconfirmed events stay in **Today** for later review.
+4. Open **Timeline** to inspect recorded work. In **Statistics**, select a week or month to review totals and write a note.
+
+Closing the main window keeps the app running. Use the menu bar on macOS or the system tray on Windows to reopen or quit the app.
+
+### Time tracking and completion
+
+- Completing a task while recording work sets its completion time to the actual end of that session. Completing it directly uses the current time.
+- Completing a task cancels its future events. Reopening it restores those that have yet to start. Previously recorded work is retained.
+- Daily totals count only the time that falls within each day. Sessions crossing midnight are split between days. Skipped events contribute zero actual hours.
+- The on-time rate includes only completed tasks with a due date. A task counts as on time if it was completed on or before that date.
+- On macOS, the overall estimate deviation is total recorded time divided by total estimated time, minus one. It includes only tasks completed during the selected period with recorded work.
+
+## Local data
+
+Each platform stores data locally for the current user. The two apps use separate databases and do not sync automatically.
+
+| Platform | Database |
+| --- | --- |
+| macOS | `~/Library/Application Support/PhDProjectManager/data.store` |
+| Windows 11 | `%LOCALAPPDATA%\PhDProjectManager\data.db` |
+
+The installed and portable Windows versions share the same database. Uninstalling the Windows app preserves the database.
+
+## Development
+
+Run commands from the repository root.
+
+### macOS build and tests
+
+Open [the Xcode project](macOS/PhDProjectManager.xcodeproj), select the `PhDProjectManager` scheme, and press ⌘R. To run the test suite from Terminal, use the following command.
+
+```
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test -project macOS/PhDProjectManager.xcodeproj -scheme PhDProjectManager -destination 'platform=macOS'
 ```
 
-作为测试宿主运行时，App 使用内存数据库且不登记通知，不会动到真实数据。
-统计页和桌面面板截图（目测布局用）：设置 `TEST_RUNNER_SNAPSHOT_DIR=<目录>` 并加 `-only-testing:PhDProjectManagerTests/Snapshots`。
+Tests use in-memory or temporary databases. Set `TEST_RUNNER_SNAPSHOT_DIR` to an existing output directory to include the optional screenshot tests.
 
-## 当前进度
+### Windows build and tests
 
-- [x] 数据模型：项目 / 里程碑 / 子任务 / 时间块 / 回顾笔记（SwiftData）
-- [x] 主窗口：项目、里程碑、任务的增删改，任务详情面板
-- [x] 周日历：全天 24 小时可滚动，每小时 56 pt（窗口较矮时缩小以保证 10:00–20:00 可见，起止时间在 Settings → General 修改），工具栏 ⌘− / ⌘= 缩放；周切换在窗口工具栏（⌘← / ⌘→ / ⌘T）。新建项目时填写名称和缩写，周历和当日安排使用「缩写 · 任务名」。从左侧把任务拖到时间轴生成时间块；拖动移动（可跨天），拖底边调整时长
-- [x] 提醒流程：时间块结束 → 通知上直接「完成」或「延长 30 分钟 / 1 小时 / 明天同一时段 / 自定义」
-- [x] 未响应的提醒保留为「待确认」，菜单栏图标显示待确认数量
-- [x] 每日汇报（默认 18:00，可在 设置 中修改；⇧⌘R 随时打开）
-- [x] 统计页与每周 / 每月回顾：完成数、按时完成率、计划与实际用时（每日柱状图，悬停查看）、各项目用时、估时准确度、拖延 / 逾期 / 下期到期列表
-- [x] 单元测试（Swift Testing）：排期、完成、延长、统计计算、回顾笔记、旧数据库升级
-- [x] 桌面小组件：Week（4×3 格）、Today（2×3 格）、Projects（4×3 格，按里程碑列出子任务，可直接勾选完成）。和系统小组件一样：按住任意位置拖动，拖动时显示落点，松手吸附到小组件网格、屏幕边距或其他小组件旁（间距 12 pt），不会重叠；点击打开主窗口（点时间块进入确认，点项目进入项目页）。Settings → Desktop Widgets 可调单位尺寸、外观（跟随系统 / 浅色 / 深色）、背景不透明度（0–100%）、层级，或重置布局。
-- [x] 应用在菜单栏后台运行，不显示 Dock 图标。关闭主窗口后仍会提醒，可通过菜单栏打开主窗口、设置或完全退出。
-- [x] 登录时自动启动（Settings → General）
-- [x] 界面：默认深色（Settings → General → Appearance 可选 System / Light / Dark，小组件默认跟随）；字号可在 Settings → General → Text size 选 Standard / Large（默认）/ Extra Large（SwiftUI 的动态字体在 macOS 上不生效，App 自带一套字号）；项目色使用通过色盲校验的 6 色色板（橙、红保留给「待确认」「逾期」），旧颜色启动时自动映射；设置分为 General / Reminders / Desktop Widgets 三页
-- [x] 回顾笔记：统计页底部每周 / 每月一条，自动保存；可插入模板和本期数据摘要；往期笔记可点击跳转；周五到周日的每日汇报里有「写本周回顾」入口
-
-## 规则说明
-
-- **计划完成时间**：手动设定，或取原计划时间块（非延长块）的最晚结束时间
-- **完成**：响应某个时间块时视为按时，完成时间 = 该块结束时间；提前勾选时完成时间 = 勾选时刻
-- **延长**：当前块标记为「已延长」，并新增一个时间块（可以跨日）
-- **实际用时**：所有已确认时间块的时长之和；**实际完成时间**：最终确认完成的时刻
-- **撤销完成**：恢复完成时确认的时间块和被取消的未来时间块
-- **统计口径**：时间块按开始时间归入某天；计划用时 = 非延长、未取消的时间块；按时完成率只计有计划完成时间的任务；估时偏差 = Σ实际 / Σ预计 − 1
-
-## 代码结构
+Install the .NET 10 SDK on Windows 11. The first command starts the WPF app. The second runs the core logic and SQLite tests.
 
 ```
-PhDProjectManager/
-  App/          入口、全局状态、数据库
-  Models/       SwiftData 模型、Scheduler（完成/延长/排期等业务逻辑）
-  Services/     NotificationService（提醒、通知按钮响应、菜单栏待确认数量）
-                DesktopPanelController（桌面面板窗口：层级、位置、显示/隐藏）
-  Support/      颜色、日期格式等工具
-  Views/        主窗口、项目详情、任务编辑、日历、今日、每日汇报、统计、桌面面板、设置
+dotnet run --project windows/App/PhDProjectManager.csproj
+dotnet run --project windows/Core.Tests/PhDProjectManager.Core.Tests.csproj -c Release
 ```
+
+### Windows releases
+
+The [Windows build workflow](.github/workflows/windows.yml) builds self-contained x64 and ARM64 installers with Inno Setup. A manual run provides the installers as workflow artifacts. Pushing a tag of the form `windows-vX.Y.Z` publishes both installers and `SHA256SUMS.txt` to GitHub Releases after the checks pass.
