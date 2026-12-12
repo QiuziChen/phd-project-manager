@@ -148,6 +148,7 @@ public partial class MainWindow : Window
 
     private void Navigate(Section next)
     {
+        if (next == Section.Today) todayTab = null;
         section = next;
         Refresh();
     }

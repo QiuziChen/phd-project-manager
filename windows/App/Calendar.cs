@@ -20,8 +20,11 @@ public partial class MainWindow
     };
 
     private sealed record EventRow(PlannerEvent Event,string Time,string Name,string State);
+    private enum Agenda { Calendar, Today, Pending }
+    private readonly Dictionary<Agenda,long?> selectedEvents = [];
+    private int? todayTab;
 
-    private FrameworkElement EventList(IEnumerable<PlannerEvent> events)
+    private FrameworkElement EventList(Agenda agenda, IEnumerable<PlannerEvent> events)
     {
         var entries = events.ToArray();
         if (entries.Length == 0) return Hint(T("No events in this period.", "此时段没有事件。"));
@@ -43,6 +46,7 @@ public partial class MainWindow
         void Select()
         {
             var e = (table.SelectedItem as EventRow)?.Event;
+            selectedEvents[agenda] = e?.Id;
             var planned = e?.Status == EventStatus.Planned;
             var editable = e != null && CanEdit(e);
             record.IsEnabled = skip.IsEnabled = planned;
@@ -60,8 +64,13 @@ public partial class MainWindow
             if (table.SelectedItem is EventRow row && row.Event.Status == EventStatus.Planned)
                 Run(() => { if (row.Event.End <= DateTimeOffset.Now) RecordEvent(row.Event); else if (edit.IsEnabled) EditEvent(row.Event); });
         };
-        table.SelectedIndex = 0;
+        // Only the initial visit defaults to the first event. Never transfer actions
+        // to another row if the selected event leaves the list during a refresh.
+        table.SelectedItem = selectedEvents.TryGetValue(agenda, out var id)
+            ? rows.FirstOrDefault(row => row.Event.Id == id) : rows[0];
         Select();
+        if (table.SelectedItem is EventRow selected)
+            table.Loaded += (_,_) => table.ScrollIntoView(selected);
         return host;
     }
 
@@ -79,9 +88,14 @@ public partial class MainWindow
         var pending = Pending();
         var events = data.Events.Where(e => e.Status != EventStatus.Cancelled && e.Start < At(day.AddDays(1)) && e.End > At(day)).OrderBy(e => e.Start);
         var list = new TabControl();
-        list.Items.Add(new TabItem { Header = T("Today's events","今日事件"), Content = EventList(events), Padding = new Thickness(8) });
-        list.Items.Add(new TabItem { Header = T($"Awaiting review ({pending.Length})",$"待确认（{pending.Length}）"), Content = EventList(pending), Padding = new Thickness(8) });
-        list.SelectedIndex = pending.Length > 0 ? 1 : 0;
+        list.Items.Add(new TabItem { Header = T("Today's events","今日事件"), Content = EventList(Agenda.Today,events), Padding = new Thickness(8) });
+        list.Items.Add(new TabItem { Header = T($"Awaiting review ({pending.Length})",$"待确认（{pending.Length}）"), Content = EventList(Agenda.Pending,pending), Padding = new Thickness(8) });
+        todayTab ??= pending.Length > 0 ? 1 : 0;
+        list.SelectedIndex = todayTab.Value;
+        list.SelectionChanged += (_,e) =>
+        {
+            if (e.OriginalSource == list && list.SelectedIndex >= 0) todayTab = list.SelectedIndex;
+        };
         area.Children.Add(ReportCard(list,10));
         return area;
     }
@@ -127,7 +141,7 @@ public partial class MainWindow
         FitTasks(PageHost.ActualWidth);
         body.SizeChanged += (_, e) => FitTasks(e.NewSize.Width);
         body.Children.Add(taskPane);
-        body.Children.Add(listView ? ReportCard(EventList(events)) : TimeGrid(first,days,events));
+        body.Children.Add(listView ? ReportCard(EventList(Agenda.Calendar,events)) : TimeGrid(first,days,events));
 
         void Go(DateTime date)
         {
