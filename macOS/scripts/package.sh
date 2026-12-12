@@ -38,6 +38,8 @@ if [[ -n "${MACOS_CERTIFICATE_BASE64:-}${MACOS_CERTIFICATE_PASSWORD:-}${APPLE_AP
     : "${APPLE_API_KEY_BASE64:?Missing App Store Connect private key}"
     : "${APPLE_API_KEY_ID:?Missing App Store Connect key ID}"
     : "${APPLE_API_ISSUER_ID:?Missing App Store Connect issuer ID}"
+    # Keep credentials out of the environment inherited by build tools.
+    export -n MACOS_CERTIFICATE_BASE64 MACOS_CERTIFICATE_PASSWORD APPLE_API_KEY_BASE64 APPLE_API_KEY_ID APPLE_API_ISSUER_ID
     signed=true
 fi
 

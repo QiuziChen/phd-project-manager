@@ -126,9 +126,17 @@ struct TaskEditorView: View {
 
 struct DurationPicker: View {
     @Binding var minutes: Int
+#if DEBUG
+    // Measure the actual menus in layout tests, including the disabled minute menu.
+    var reportHoursFrame: ((CGRect) -> Void)?
+    var reportMinutesFrame: ((CGRect) -> Void)?
+#endif
 
     private var hours: Int { minutes / 60 }
     private var minutePart: Int { minutes % 60 }
+    @Environment(\.locale) private var locale
+    // Allow the longer Chinese units without widening the English form.
+    private var menuWidth: CGFloat { locale.language.languageCode == "zh" ? 84 : 68 }
 
     private var minuteOptions: [Int] {
         // Keep an existing off-grid duration selectable until the user edits it.
@@ -151,7 +159,10 @@ struct DurationPicker: View {
                     Text("\(hours) h").tag(hours)
                 }
             }
-            .frame(width: 62)
+#if DEBUG
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reportHoursFrame?($0) }
+#endif
+            .frame(width: menuWidth)
 
             Picker("Minutes", selection: Binding(
                 get: { minutePart },
@@ -161,7 +172,10 @@ struct DurationPicker: View {
                     Text("\(minute) m").tag(minute)
                 }
             }
-            .frame(width: 64)
+#if DEBUG
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reportMinutesFrame?($0) }
+#endif
+            .frame(width: menuWidth)
             .disabled(minuteOptions.count == 1)
         }
         .pickerStyle(.menu)

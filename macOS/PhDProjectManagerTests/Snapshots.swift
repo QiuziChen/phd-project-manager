@@ -86,8 +86,13 @@ struct Snapshots {
     }
 
     @Test func durationMenusKeepTheirFramesWhenTheSelectionChanges() throws {
-        func menuFrames(for minutes: Int) throws -> [NSRect] {
-            let host = NSHostingView(rootView: DurationPicker(minutes: .constant(minutes)))
+        func menuFrames(for minutes: Int, language: AppLanguage) throws -> [NSRect] {
+            var hour: CGRect?
+            var minute: CGRect?
+            let picker = DurationPicker(minutes: .constant(minutes),
+                                        reportHoursFrame: { hour = $0 },
+                                        reportMinutesFrame: { minute = $0 })
+            let host = NSHostingView(rootView: picker.environment(\.locale, language.locale))
             let size = host.fittingSize
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                                   backing: .buffered, defer: false)
@@ -96,23 +101,19 @@ struct Snapshots {
             defer { window.orderOut(nil) }
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
-            window.recalculateKeyViewLoop()
-
-            let hour = try #require(host.nextKeyView)
-            let minute = try #require(hour.nextKeyView)
-            try #require(minute !== host && hour !== minute, "\(minutes) minutes")
-            let frames = [hour, minute].map { $0.convert($0.bounds, to: host) }
+            let frames = [try #require(hour), try #require(minute)]
             #expect(frames[0].width > 0 && frames[0].maxX <= frames[1].minX)
             #expect(frames[1].width > 0)
             return frames
         }
 
-        let initial = try menuFrames(for: 105)
-        for minutes in [120, 15, 23 * 60 + 45] {
-            let updated = try menuFrames(for: minutes)
-            #expect(updated == initial, "Picker geometry changed at \(minutes) minutes")
+        for language in AppLanguage.allCases {
+            let initial = try menuFrames(for: 105, language: language)
+            for minutes in [120, 15, 97, 23 * 60 + 45, 24 * 60] {
+                let updated = try menuFrames(for: minutes, language: language)
+                #expect(updated == initial, "Picker geometry changed at \(minutes) minutes (\(language))")
+            }
         }
-        // At 24 hours the minute menu is disabled and leaves the key-view loop.
         func size(for minutes: Int) -> NSSize {
             NSHostingView(rootView: DurationPicker(minutes: .constant(minutes))).fittingSize
         }
