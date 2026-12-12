@@ -23,12 +23,14 @@ if ((Test-Path $programDirectory) -or (Test-Path $dataDirectory)) {
     throw 'An installation or user data already exists on the runner.'
 }
 
-function Invoke-Setup([string] $file) {
+function Invoke-Setup([string] $file, [switch] $wizard) {
     $file = (Resolve-Path -LiteralPath $file).Path
     $log = Join-Path $env:RUNNER_TEMP ("PhDProjectManager-{0}.log" -f [Guid]::NewGuid().ToString('N'))
-    $argsList = @('/VERYSILENT', '/SP-', '/SUPPRESSMSGBOXES', '/NORESTART', ('/LOG="{0}"' -f $log))
+    $argsList = @(('/LOG="{0}"' -f $log))
+    if (!$wizard) { $argsList += @('/VERYSILENT', '/SP-', '/SUPPRESSMSGBOXES', '/NORESTART') }
     $result = Start-Process -FilePath $file -ArgumentList $argsList -PassThru
     try {
+        if ($wizard) { Invoke-UIAutomation 'test-setup-wizard.ps1' }
         if (!$result.WaitForExit(120000)) {
             $result.Kill($true)
             throw "Installer timed out: $file"
@@ -42,26 +44,36 @@ function Invoke-Setup([string] $file) {
     finally { $result.Dispose() }
 }
 
-function Select-ChineseInWindow([long] $handle) {
+function Invoke-UIAutomation([string] $scriptName, [string[]] $arguments = @()) {
     $client = [Diagnostics.ProcessStartInfo]::new('powershell.exe')
     $client.UseShellExecute = $false
-    foreach ($arg in @('-NoProfile', '-NonInteractive', '-File', (Join-Path $PSScriptRoot 'select-test-language.ps1'),
-                       '-WindowHandle', $handle.ToString(), '-LanguageName', '简体中文')) {
+    foreach ($arg in (@('-NoProfile', '-NonInteractive', '-File', (Join-Path $PSScriptRoot $scriptName)) + $arguments)) {
         $client.ArgumentList.Add($arg)
     }
     $test = [Diagnostics.Process]::Start($client)
     try {
-        if (!$test.WaitForExit(45000)) {
+        if (!$test.WaitForExit(105000)) {
             $test.Kill($true)
-            throw 'Windows UI Automation timed out while selecting the language.'
+            throw "Windows UI Automation timed out: $scriptName"
         }
-        if ($test.ExitCode -ne 0) { throw 'Could not select Simplified Chinese in the language picker.' }
+        if ($test.ExitCode -ne 0) { throw "Windows UI Automation failed: $scriptName" }
     }
     finally { $test.Dispose() }
 }
 
-function Test-AppLaunch([string] $expectedTitle, [switch] $selectChinese) {
-    $app = Start-Process -FilePath $exe -PassThru
+function Test-AppLaunch([string] $expectedTitle, [switch] $selectChinese, [switch] $fromWizard) {
+    if ($fromWizard) {
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        do {
+            Start-Sleep -Milliseconds 250
+            $app = Get-Process -Name PhDProjectManager -ErrorAction SilentlyContinue |
+                Where-Object Path -eq $exe | Select-Object -First 1
+        } until ($app -or [DateTime]::UtcNow -ge $deadline)
+        if (!$app) { throw 'The Finish button did not launch the installed application.' }
+        Write-Host 'Verified startup from the installer Finish button.'
+    } else {
+        $app = Start-Process -FilePath $exe -PassThru
+    }
     try {
         $timeout = [DateTime]::UtcNow.AddSeconds(45)
         do {
@@ -70,7 +82,8 @@ function Test-AppLaunch([string] $expectedTitle, [switch] $selectChinese) {
             if (!$interactiveDesktop -and (Test-Path $database) -and !$app.WaitForExit(1500)) { return }
             if ($interactiveDesktop -and $app.MainWindowHandle -ne [IntPtr]::Zero -and (Test-Path $database)) {
                 if ($selectChinese) {
-                    Select-ChineseInWindow $app.MainWindowHandle.ToInt64()
+                    Invoke-UIAutomation 'select-test-language.ps1' @('-WindowHandle', $app.MainWindowHandle.ToString(), '-LanguageName', '简体中文')
+                    Write-Host 'Selected Simplified Chinese in application settings.'
                     $selectChinese = $false
                 }
                 elseif (!$expectedTitle -or $app.MainWindowTitle -eq $expectedTitle) { return }
@@ -117,8 +130,9 @@ with sqlite3.connect(Path(path).as_uri() + "?mode=rw", uri=True) as db:
     if ($LASTEXITCODE -ne 0) { throw "Database check failed: $action" }
 }
 
-if ($PreviousInstaller) { Invoke-Setup $PreviousInstaller } else { Invoke-Setup $Installer }
-Test-AppLaunch -expectedTitle '博士项目管理' -selectChinese
+$firstInstaller = if ($PreviousInstaller) { $PreviousInstaller } else { $Installer }
+Invoke-Setup $firstInstaller -wizard:$interactiveDesktop
+Test-AppLaunch -expectedTitle '博士项目管理' -selectChinese -fromWizard:$interactiveDesktop
 Test-Database seed
 
 Invoke-Setup $Installer
