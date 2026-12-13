@@ -83,6 +83,8 @@ Choose **English** or **简体中文**. Changes take effect immediately and pers
 
 Windows opens to the weekly calendar. Select a day header to focus on that day, or select the month heading to jump to a date. Click a task to schedule it or an event to see its details and actions.
 
+On Windows, choose any weekday under **Settings → First day of the week**. The weekly grid and list, monthly grid and date pickers use this setting. The default is Monday. Weekly reviews in Statistics always start on Monday so existing notes stay with their original date range.
+
 Closing the main window keeps the app running. Use the menu bar on macOS or the system tray on Windows to reopen or quit the app.
 
 ### Time tracking and completion

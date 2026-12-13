@@ -7,6 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using PhDProjectManager.Core;
 
 namespace PhDProjectManager.Windows;
@@ -14,10 +15,11 @@ namespace PhDProjectManager.Windows;
 public partial class MainWindow
 {
     private sealed record MonthEntry(CalendarSlot Slot, string Title, string Project, SolidColorBrush Color);
+    private Popup? monthDayPopup;
 
     private FrameworkElement MonthGrid(DateTime month)
     {
-        var layout = new MonthLayout(month,data.Events);
+        var layout = new MonthLayout(month,data.Events,firstDayOfWeek);
         int weeks = layout.Days.Count / 7;
         var projects = data.Projects.ToDictionary(p => p.Id);
         var milestones = data.Milestones.ToDictionary(m => m.Id,m => projects[m.ProjectId]);
@@ -33,11 +35,23 @@ public partial class MainWindow
 
         var header = new UniformGrid { Rows = 1, Columns = 7, Height = 38 };
         for (int i = 0; i < 7; i++)
-            header.Children.Add(new TextBlock { Text = layout.FirstDay.AddDays(i).ToString("ddd"),
-                Foreground = (Brush)FindResource(i >= 5 ? "Muted" : "Ink"), FontWeight = FontWeights.SemiBold,
+        {
+            var day = layout.FirstDay.AddDays(i);
+            bool weekend = day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+            header.Children.Add(new TextBlock { Text = day.ToString("ddd"),
+                Foreground = (Brush)FindResource(weekend ? "Muted" : "Ink"), FontWeight = FontWeights.SemiBold,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        }
 
         var popup = new Popup { Placement = PlacementMode.Right, StaysOpen = false, AllowsTransparency = true };
+        popup.Opened += (_,_) => monthDayPopup = popup;
+        popup.Closed += (_,_) =>
+        {
+            if (monthDayPopup != popup) return;
+            monthDayPopup = null;
+            // Catch up after any deferred timer tick, once the current click has finished.
+            Dispatcher.InvokeAsync(() => { if (IsVisible) Run(Tick); },DispatcherPriority.Background);
+        };
         var cells = new UniformGrid { Rows = weeks, Columns = 7 };
         cells.Unloaded += (_,_) => popup.IsOpen = false;
         for (int i = 0; i < layout.Days.Count; i++)
@@ -65,7 +79,7 @@ public partial class MainWindow
         {
             Background = today ? ColorBrush("#EFF6FF") : outside ? ColorBrush("#F8F9FB")
                 : weekend ? ColorBrush("#FAFBFC") : Brushes.White,
-            BorderThickness = new Thickness(date.DayOfWeek == DayOfWeek.Monday ? 0 : 1,1,0,0),
+            BorderThickness = new Thickness(date.DayOfWeek == firstDayOfWeek ? 0 : 1,1,0,0),
             BorderBrush = (Brush)FindResource("Line"), Padding = new Thickness(5,4,5,2), ClipToBounds = true
         };
         AutomationProperties.SetAutomationId(cell,"Date" + date.ToString("yyyyMMdd"));
@@ -139,6 +153,7 @@ public partial class MainWindow
             int count = entries.Length - visible;
             string text = visible == 0 ? T($"{count} events",$"{count} 项事件") : T($"+{count} more",$"另有 {count} 项");
             var more = FlatButton(text,() => ShowDay());
+            more.Content = text;
             more.Padding = new Thickness(4,0,0,0);
             more.FontSize = 12;
             more.FontWeight = FontWeights.SemiBold;

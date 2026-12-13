@@ -52,6 +52,8 @@ public partial class MainWindow
             Console.WriteLine("Windows agenda refresh checks passed.");
             window.CheckProjectOrder();
             window.CheckMonthCalendar();
+            window.CheckMonthPopup();
+            window.CheckWeekStart();
         }
         finally
         {

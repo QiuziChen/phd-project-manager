@@ -3,6 +3,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 
 namespace PhDProjectManager.Windows;
 
@@ -19,8 +20,12 @@ public partial class MainWindow
         {
             Refresh();
             Link(first).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (FocusManager.GetFocusedElement(this) != Link(first))
+                throw new Exception("Clicking a project lost focus on the replacement sidebar button.");
             var color = ProjectBrush(first);
             MoveProject(second, first, after: false);
+            if (FocusManager.GetFocusedElement(this) != Link(second))
+                throw new Exception("The moved project lost focus for subsequent keyboard reordering.");
             if (section != Section.Projects || SelectedProjectId() != first || Heading.Text != "First" ||
                 ProjectBrush(first) != color)
                 throw new Exception("Moving another project changed the selected project or its color.");
@@ -30,6 +35,15 @@ public partial class MainWindow
             Link(second).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (SelectedProjectId() != second || Heading.Text != "Second")
                 throw new Exception("Project navigation failed after reordering.");
+            long third = store.SaveProject(null, "Third", "C");
+            Refresh();
+            Link(third).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            DeleteConfirmedNode(new Node("project",third));
+            if (SelectedProjectId() != second || Heading.Text != "Second")
+                throw new Exception("Deleting the selected project did not select the first remaining project.");
+            MoveProject(first, second, after: false);
+            if (SelectedProjectId() != second || Heading.Text != "Second")
+                throw new Exception("Reordering changed the project displayed after deletion.");
             Console.WriteLine("Windows sidebar project order checks passed.");
         }
         finally

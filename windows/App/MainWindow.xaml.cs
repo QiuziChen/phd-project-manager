@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private readonly CultureInfo systemCulture = CultureInfo.CurrentUICulture;
     private Section section = Section.Calendar;
     private DateTime calendarDate = DateTime.Today;
+    private DayOfWeek firstDayOfWeek;
     private DateTime timelineDate = DateTime.Today;
     private DateTime statisticsDate = DateTime.Today;
     private bool monthStatistics;
@@ -53,6 +54,8 @@ public partial class MainWindow : Window
         };
         store = planner;
         language = store.GetSetting("language") ?? "system";
+        firstDayOfWeek = Enum.TryParse<DayOfWeek>(store.GetSetting("firstDayOfWeek"),out var day) && Enum.IsDefined(day)
+            ? day : DayOfWeek.Monday;
         remindersEnabled = store.GetSetting("reminders") != "off";
         data = store.Read();
         using var icon = Application.GetResourceStream(new Uri("App.ico", UriKind.Relative))!.Stream;
@@ -126,8 +129,9 @@ public partial class MainWindow : Window
                 tray.ShowBalloonTip(5000, title, body, Forms.ToolTipIcon.Info);
             }
         }
-        if (!IsEnabled) return;
-        if (renderedDay != DateTime.Today && calendarDate == renderedDay) calendarDate = DateTime.Today;
+        // Keep the open day's details and focus intact. Reminders above still run.
+        if (!IsEnabled || monthDayPopup?.IsOpen == true) return;
+        if (renderedDay != DateTime.Today && calendarDate == renderedDay) SetCalendarDate(DateTime.Today);
         if (renderedDay != DateTime.Today || !renderedPending.SequenceEqual(pending.Select(e => e.Id)) ||
             (section is Section.Calendar or Section.Today or Section.Projects && nextEventStart <= DateTimeOffset.Now))
             Refresh();
@@ -190,6 +194,27 @@ public partial class MainWindow : Window
             ApplyLanguage();
         });
         panel.Children.Add(picker);
+        var weekLabel = Sub(T("First day of the week", "每周起始日"));
+        panel.Children.Add(weekLabel);
+        DayOfWeek[] days = [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday,
+            DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday];
+        var weekStart = new ComboBox
+        {
+            ItemsSource = days.Select(CultureInfo.CurrentCulture.DateTimeFormat.GetDayName),
+            SelectedIndex = Array.IndexOf(days,firstDayOfWeek), MinWidth = 180
+        };
+        AutomationProperties.SetAutomationId(weekStart, "FirstDayOfWeek");
+        AutomationProperties.SetLabeledBy(weekStart,weekLabel);
+        weekStart.SelectionChanged += (_,_) => Run(() =>
+        {
+            if (weekStart.SelectedIndex < 0) return;
+            var value = days[weekStart.SelectedIndex];
+            store.SetSetting("firstDayOfWeek",value.ToString());
+            firstDayOfWeek = value;
+        });
+        panel.Children.Add(weekStart);
+        panel.Children.Add(Hint(T("Applies to the calendar and date pickers. Weekly reviews still start on Monday.",
+            "适用于日历和日期选择器。每周回顾仍从周一开始。")));
         panel.Children.Add(Sub(T("Reminders", "提醒")));
         var enabled = new CheckBox { Content = T("Notify me when a scheduled event ends", "日历事件结束后提醒我"), IsChecked = remindersEnabled };
         enabled.Click += (_, _) => Run(() => {
@@ -258,7 +283,6 @@ public partial class MainWindow : Window
     }
 
     private static ScrollViewer Scroll(UIElement child) => new() { Content = child, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-    private static DateTime Monday(DateTime day) => day.Date.AddDays(-((int)day.DayOfWeek + 6) % 7);
     private static DateTimeOffset At(DateTime date) => new(DateTime.SpecifyKind(date,DateTimeKind.Local));
     private string Day(DateTime day) => day.ToString(T("ddd, MMM d", "M月d日 ddd"));
     private string Stamp(DateTimeOffset date) => date.LocalDateTime.ToString(T("MMM d HH:mm","M月d日 HH:mm"));

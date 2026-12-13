@@ -89,7 +89,7 @@ public partial class MainWindow
 
     private Func<DateTimeOffset?> DateAndTime(FormDialog form, string label, DateTimeOffset? value, bool optional = false)
     {
-        var calendar = new DatePicker { SelectedDate = value?.LocalDateTime.Date, Width = 170 };
+        var calendar = new DatePicker { SelectedDate = value?.LocalDateTime.Date, FirstDayOfWeek = firstDayOfWeek, Width = 170 };
         var clock = new TextBox { Text = value?.LocalDateTime.ToString("HH:mm") ?? "17:00", Width = 70, Margin = new Thickness(8,0,0,0) };
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(calendar);
@@ -167,7 +167,7 @@ public partial class MainWindow
             if (to <= from) throw new ArgumentException(T("End must be after start.","结束时间必须晚于开始时间。"));
             var id = ((TaskChoice)task.SelectedItem).Id;
             store.SaveEvent(entry?.Id,id,id == null ? Required(title) : "",from,to);
-            calendarDate = from.LocalDateTime.Date;
+            SetCalendarDate(from.LocalDateTime);
         })) Refresh();
     }
 

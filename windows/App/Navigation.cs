@@ -94,12 +94,17 @@ public partial class MainWindow
     {
         store.MoveProject(source, target, after);
         Refresh();
-        // Keep keyboard focus and the moved row visible, without changing the active page.
-        var moved = Navigation.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<Button>())
-            .FirstOrDefault(b => AutomationProperties.GetAutomationId(b) == "NavProject" + source);
-        if (moved == null) return;
-        moved.BringIntoView();
-        moved.Focus();
+        FocusProjectRow(source);
+    }
+
+    // Refresh replaces the buttons. Restore focus only after a sidebar action.
+    private void FocusProjectRow(long id)
+    {
+        var button = Navigation.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<Button>())
+            .FirstOrDefault(b => AutomationProperties.GetAutomationId(b) == "NavProject" + id);
+        if (button == null) return;
+        button.BringIntoView();
+        if (!button.Focus()) FocusManager.SetFocusedElement(this,button);
     }
 
     private Grid ProjectRow(Button button, long id, int index)
@@ -201,6 +206,7 @@ public partial class MainWindow
             {
                 selectedNode = new Node("project",project.Id);
                 Navigate(Section.Projects);
+                FocusProjectRow(project.Id);
             },project.Id == current);
             Navigation.Children.Add(ProjectRow(button, project.Id, index));
         }

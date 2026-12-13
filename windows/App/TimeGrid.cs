@@ -133,7 +133,7 @@ public partial class MainWindow
             Child = new TextBlock { Text = day.Day.ToString(), FontSize = 17, FontWeight = FontWeights.SemiBold,
                 Foreground = today ? Brushes.White : (Brush)FindResource("Ink"),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
-        var button = FlatButton(Day(day),() => { calendarDate = day; period = CalendarPeriod.Day; Refresh(); });
+        var button = FlatButton(Day(day),() => { SetCalendarDate(day); period = CalendarPeriod.Day; Refresh(); });
         button.ToolTip = Day(day);
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
         button.Content = row;

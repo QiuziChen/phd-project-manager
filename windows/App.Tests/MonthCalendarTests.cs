@@ -23,7 +23,7 @@ public partial class MainWindow
             Find<Border>(b => AutomationProperties.GetAutomationId(b) == id);
         }
 
-        calendarDate = day;
+        SetCalendarDate(day);
         listView = false;
         showTasks = true;
         Navigate(Section.Calendar);
@@ -46,6 +46,28 @@ public partial class MainWindow
         Click("Day");
         if (listView || period != CalendarPeriod.Day || showTasks != true)
             throw new Exception("The day grid lost its separate task-pane preference.");
+        foreach (int year in new[] { 2027,2028 })
+        {
+            var end = new DateTime(year,1,31);
+            SetCalendarDate(end);
+            Click("Month");
+            Click("Next period");
+            if (calendarDate != end.AddMonths(1)) throw new Exception("February must use its last available date.");
+            Click("Previous period");
+            Click("Day");
+            if (calendarDate != end) throw new Exception("Returning from February lost January 31.");
+            Click("Month");
+            Click("Next period");
+            Click("Next period");
+            if (calendarDate != new DateTime(year,3,31)) throw new Exception("March lost the preferred day.");
+            Click("Previous period");
+            Click("Day");
+            Click("Previous period");
+            var chosen = end.AddMonths(1).AddDays(-1);
+            Click("Month");
+            Click("Next period");
+            if (calendarDate != chosen.AddMonths(1)) throw new Exception("Day navigation did not reset the preferred day.");
+        }
         Click("Month");
         Click("Today");
         if (calendarDate != DateTime.Today)

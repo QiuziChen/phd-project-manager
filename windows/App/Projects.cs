@@ -240,17 +240,26 @@ public partial class MainWindow
     private void DeleteNode(Node node)
     {
         if (!Confirm(T("Delete the selected item, its contents and their work records?", "删除所选条目、下属条目及相关工时记录？"))) return;
-        selectedNode = node.Kind switch
-        {
-            "task" => new Node("milestone",data.Tasks.First(t => t.Id == node.Id).MilestoneId),
-            "milestone" => new Node("project",data.Milestones.First(m => m.Id == node.Id).ProjectId),
-            _ => null
-        };
+        DeleteConfirmedNode(node);
+    }
+
+    private void DeleteConfirmedNode(Node node)
+    {
         switch (node.Kind)
         {
-            case "project": store.DeleteProject(node.Id); break;
-            case "milestone": store.DeleteMilestone(node.Id); break;
-            case "task": store.DeleteTask(node.Id); break;
+            case "project":
+                store.DeleteProject(node.Id);
+                var next = data.Projects.FirstOrDefault(p => p.Id != node.Id);
+                selectedNode = next == null ? null : new Node("project",next.Id);
+                break;
+            case "milestone":
+                store.DeleteMilestone(node.Id);
+                selectedNode = new Node("project",data.Milestones.First(m => m.Id == node.Id).ProjectId);
+                break;
+            case "task":
+                store.DeleteTask(node.Id);
+                selectedNode = new Node("milestone",data.Tasks.First(t => t.Id == node.Id).MilestoneId);
+                break;
         }
         Refresh();
     }

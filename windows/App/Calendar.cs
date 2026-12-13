@@ -81,7 +81,7 @@ public partial class MainWindow
         var area = new DockPanel();
         var top = new StackPanel();
         top.Children.Add(Bar(Btn(T("New event","新建事件"),() => EditEvent(),true),Btn(T("Open calendar","打开日历"),() =>
-        { calendarDate = day; Navigate(Section.Calendar); })));
+        { SetCalendarDate(day); Navigate(Section.Calendar); })));
         top.Children.Add(Hint(Day(day) + "  ·  " + T("Recorded today: ","今日已记录：") + Hours(nowStats.Actual)));
         DockPanel.SetDock(top,Dock.Top);
         area.Children.Add(top);
@@ -122,6 +122,13 @@ public partial class MainWindow
     private bool? showTasks;
     private bool showMonthTasks;
     private bool unscheduledOnly;
+    private int? preferredMonthDay;
+
+    private void SetCalendarDate(DateTime date, int? preferredDay = null)
+    {
+        calendarDate = date.Date;
+        preferredMonthDay = preferredDay;
+    }
 
     private FrameworkElement CalendarPage()
     {
@@ -130,7 +137,7 @@ public partial class MainWindow
         var first = period switch
         {
             CalendarPeriod.Month => new DateTime(calendarDate.Year,calendarDate.Month,1),
-            CalendarPeriod.Week => Monday(calendarDate),
+            CalendarPeriod.Week => CalendarLayout.StartOfWeek(calendarDate,firstDayOfWeek),
             _ => calendarDate.Date
         };
         var days = month ? DateTime.DaysInMonth(first.Year,first.Month) : period == CalendarPeriod.Week ? 7 : 1;
@@ -159,14 +166,14 @@ public partial class MainWindow
             body.Children.Add(listView ? ReportCard(EventList(Agenda.Calendar,events)) : TimeGrid(first,days,events));
         }
 
-        void Go(DateTime date)
+        void Go(DateTime date, int? preferredDay = null)
         {
-            calendarDate = date;
+            SetCalendarDate(date,preferredDay);
             calendarOffset = null;
             Refresh();
         }
         var picker = new Calendar { SelectedDate = calendarDate, DisplayDate = calendarDate,
-            FirstDayOfWeek = DayOfWeek.Monday, Language = Language };
+            FirstDayOfWeek = firstDayOfWeek, Language = Language };
         var popup = new Popup { Child = picker, Placement = PlacementMode.Bottom, StaysOpen = false };
         var date = first.ToString(T("MMMM yyyy","yyyy年M月"));
         if (first.Year != last.Year)
@@ -193,7 +200,15 @@ public partial class MainWindow
             }
         };
 
-        void Shift(int step) => Go(month ? calendarDate.AddMonths(step) : calendarDate.AddDays(step * days));
+        void Shift(int step)
+        {
+            if (!month) { Go(calendarDate.AddDays(step * days)); return; }
+            // Keep the requested day through short months, e.g. Jan 31 → Feb 28 → Mar 31.
+            int preferred = preferredMonthDay ?? calendarDate.Day;
+            var target = first.AddMonths(step);
+            int day = Math.Min(preferred,DateTime.DaysInMonth(target.Year,target.Month));
+            Go(target.AddDays(day - 1),preferred);
+        }
         void Switch(CalendarPeriod next)
         {
             period = next;
