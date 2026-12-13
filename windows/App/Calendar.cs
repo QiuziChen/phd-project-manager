@@ -116,32 +116,48 @@ public partial class MainWindow
         Refresh();
     }
 
+    private enum CalendarPeriod { Day, Week, Month }
+    private CalendarPeriod period = CalendarPeriod.Week;
     private bool listView;
     private bool? showTasks;
+    private bool showMonthTasks;
     private bool unscheduledOnly;
 
     private FrameworkElement CalendarPage()
     {
-        var first = weekCalendar ? Monday(calendarDate) : calendarDate.Date;
-        var days = weekCalendar ? 7 : 1;
+        var month = period == CalendarPeriod.Month;
+        var monthGrid = month && !listView;
+        var first = period switch
+        {
+            CalendarPeriod.Month => new DateTime(calendarDate.Year,calendarDate.Month,1),
+            CalendarPeriod.Week => Monday(calendarDate),
+            _ => calendarDate.Date
+        };
+        var days = month ? DateTime.DaysInMonth(first.Year,first.Month) : period == CalendarPeriod.Week ? 7 : 1;
         var last = first.AddDays(days - 1);
-        var from = At(first);
-        var to = At(last.AddDays(1));
-        var events = data.Events.Where(e => e.Status != EventStatus.Cancelled && e.Start < to && e.End > from).ToArray();
         var page = new DockPanel();
         var body = new DockPanel();
         var taskPane = CalendarTasks();
         var tasksButton = IconButton("\uE8A1", T("Toggle task pane","显示或隐藏任务栏"), () =>
         {
-            showTasks = taskPane.Visibility == Visibility.Collapsed;
-            taskPane.Visibility = showTasks.Value ? Visibility.Visible : Visibility.Collapsed;
+            var visible = taskPane.Visibility == Visibility.Collapsed;
+            if (month) showMonthTasks = visible;
+            else showTasks = visible;
+            taskPane.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         });
-        void FitTasks(double width) => taskPane.Visibility = (showTasks ?? width >= 890)
+        void FitTasks(double width) => taskPane.Visibility = (month ? showMonthTasks : showTasks ?? width >= 890)
             ? Visibility.Visible : Visibility.Collapsed;
         FitTasks(PageHost.ActualWidth);
         body.SizeChanged += (_, e) => FitTasks(e.NewSize.Width);
         body.Children.Add(taskPane);
-        body.Children.Add(listView ? ReportCard(EventList(Agenda.Calendar,events)) : TimeGrid(first,days,events));
+        if (monthGrid) body.Children.Add(MonthGrid(first));
+        else
+        {
+            var from = At(first);
+            var to = At(last.AddDays(1));
+            var events = data.Events.Where(e => e.Status != EventStatus.Cancelled && e.Start < to && e.End > from).ToArray();
+            body.Children.Add(listView ? ReportCard(EventList(Agenda.Calendar,events)) : TimeGrid(first,days,events));
+        }
 
         void Go(DateTime date)
         {
@@ -155,7 +171,7 @@ public partial class MainWindow
         var date = first.ToString(T("MMMM yyyy","yyyy年M月"));
         if (first.Year != last.Year)
             date = first.ToString(T("MMM d yyyy","yyyy年M月d日")) + " – " + last.ToString(T("MMM d yyyy","yyyy年M月d日"));
-        else if (listView || first.Month != last.Month)
+        else if (!month && (listView || first.Month != last.Month))
             date = first.ToString(T("MMM d","M月d日")) + (days > 1 ? " – " + last.ToString(T("MMM d","M月d日")) : "")
                 + first.ToString(T(", yyyy"," · yyyy年"));
         var title = FlatButton(date,() => popup.IsOpen = true);
@@ -177,12 +193,20 @@ public partial class MainWindow
             }
         };
 
+        void Shift(int step) => Go(month ? calendarDate.AddMonths(step) : calendarDate.AddDays(step * days));
+        void Switch(CalendarPeriod next)
+        {
+            period = next;
+            if (next == CalendarPeriod.Month) listView = false;
+            Refresh();
+        }
         var controls = Bar(
-            IconButton("\uE76B",T("Previous period","上一期"),() => Go(calendarDate.AddDays(-days))),
+            IconButton("\uE76B",T("Previous period","上一期"),() => Shift(-1)),
             Btn(T("Today","今天"), () => Go(DateTime.Today)),
-            IconButton("\uE76C",T("Next period","下一期"),() => Go(calendarDate.AddDays(days))),
-            Btn(T("Week","周"),() => { weekCalendar = true; Refresh(); },weekCalendar),
-            Btn(T("Day","日"),() => { weekCalendar = false; Refresh(); },!weekCalendar),
+            IconButton("\uE76C",T("Next period","下一期"),() => Shift(1)),
+            Btn(T("Week","周"),() => Switch(CalendarPeriod.Week),period == CalendarPeriod.Week),
+            Btn(T("Day","日"),() => Switch(CalendarPeriod.Day),period == CalendarPeriod.Day),
+            Btn(T("Month","月"),() => Switch(CalendarPeriod.Month),month),
             Btn(listView ? T("Grid","网格") : T("List","列表"),() => { listView = !listView; Refresh(); }),
             Btn(T("+  New event","＋  新建事件"),() => EditEvent(),true));
         foreach (FrameworkElement control in controls.Children) control.Height = 34;
@@ -193,7 +217,7 @@ public partial class MainWindow
         tasksButton.Margin = new Thickness(0,0,12,6);
         left.Children.Add(tasksButton);
         left.Children.Add(title);
-        top.SizeChanged += (_, e) => DockPanel.SetDock(left,e.NewSize.Width < 780 ? Dock.Top : Dock.Left);
+        top.SizeChanged += (_, e) => DockPanel.SetDock(left,e.NewSize.Width < 860 ? Dock.Top : Dock.Left);
         top.Children.Add(left);
         top.Children.Add(controls);
         DockPanel.SetDock(top,Dock.Top);
@@ -252,8 +276,11 @@ public partial class MainWindow
         }
         filter.Click += (_,_) => { unscheduledOnly = filter.IsChecked == true; Fill(); };
         Fill();
-        var tip = Hint(T("Select a task to schedule it. Double-click an empty time slot to create an event.",
-            "点击任务安排时间，或双击日历空白时段新建事件。"));
+        var tip = Hint(period == CalendarPeriod.Month
+            ? T("Select a task to schedule it. Double-click a blank area of a date to create an event.",
+                "点击任务安排时间，或双击日期空白处新建事件。")
+            : T("Select a task to schedule it. Double-click an empty time slot to create an event.",
+                "点击任务安排时间，或双击日历空白时段新建事件。"));
         tip.FontSize = 12;
         tip.Margin = new Thickness(6,10,6,4);
         DockPanel.SetDock(tip,Dock.Bottom);

@@ -12,7 +12,9 @@ internal static class Program
 
     private static void Main()
     {
+        ProjectOrderTests.Run();
         CheckCalendarLayout();
+        MonthTests.Run();
         var path = Path.Combine(Path.GetTempPath(), "phd-pm-tests-" + Guid.NewGuid().ToString("N"), "data.db");
         try
         {

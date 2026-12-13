@@ -30,6 +30,13 @@ public sealed class PlannerStore : IDisposable
                 Execute(tx, Schema);
             else if (current != 1)
                 throw new InvalidDataException("The database was created by an unsupported application version.");
+            // Optional presentation metadata. Older v1 clients still read and write the same projects.
+            Execute(tx, """
+                CREATE TABLE IF NOT EXISTS project_order (
+                    project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+                    position INTEGER NOT NULL
+                )
+                """);
             tx.Commit();
         }
         catch
@@ -74,10 +81,16 @@ public sealed class PlannerStore : IDisposable
         PRAGMA user_version = 1;
         """;
 
+    // Existing unsorted projects and new projects appear last in creation order.
+    private const string ProjectOrder = """
+        FROM projects LEFT JOIN project_order ON project_order.project_id = projects.id
+        ORDER BY position NULLS LAST, id
+        """;
+
     public Snapshot Read()
     {
         using var tx = db.BeginTransaction(deferred: true);
-        var projects = Query(tx, "SELECT id,title,abbreviation FROM projects ORDER BY id",
+        var projects = Query(tx, $"SELECT id,title,abbreviation {ProjectOrder}",
             r => new Project(r.GetInt64(0), r.GetString(1), r.GetString(2)));
         var milestones = Query(tx, "SELECT id,project_id,title FROM milestones ORDER BY id",
             r => new Milestone(r.GetInt64(0), r.GetInt64(1), r.GetString(2)));
@@ -103,6 +116,32 @@ public sealed class PlannerStore : IDisposable
         SaveRow(id, "INSERT INTO projects(title,abbreviation) VALUES ($title,$abbr)",
             "UPDATE projects SET title=$title,abbreviation=$abbr WHERE id=$id",
             ("$title", Title(title)), ("$abbr", abbreviation.Trim()));
+
+    public void MoveProject(long id, long targetId, bool after)
+    {
+        if (id == targetId) return;
+        using var tx = db.BeginTransaction();
+        var ids = Query(tx, $"SELECT id {ProjectOrder}", r => r.GetInt64(0));
+        int source = ids.IndexOf(id);
+        int target = ids.IndexOf(targetId);
+        if (source < 0 || target < 0) throw new InvalidOperationException("The project no longer exists.");
+        int destination = target + (after ? 1 : 0) - (source < target ? 1 : 0);
+        if (source == destination) return;
+        ids.RemoveAt(source);
+        ids.Insert(destination, id);
+        // Write only positions. Project IDs also determine colors and parent relationships.
+        using var update = Command(tx, """
+            INSERT INTO project_order(project_id,position) VALUES($id,$pos)
+            ON CONFLICT(project_id) DO UPDATE SET position=excluded.position WHERE position<>excluded.position
+            """, ("$pos", 0), ("$id", id));
+        for (int i = 0; i < ids.Count; i++)
+        {
+            update.Parameters["$pos"].Value = i;
+            update.Parameters["$id"].Value = ids[i];
+            update.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
 
     public long SaveMilestone(long? id, long projectId, string title) =>
         SaveRow(id, "INSERT INTO milestones(project_id,title) VALUES ($parent,$title)",

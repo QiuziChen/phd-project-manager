@@ -173,11 +173,13 @@ struct Snapshots {
         let window = try #require(NSApp.windows.first { $0.identifier?.rawValue == "main" && $0.isVisible })
         window.setContentSize(NSSize(width: 1180, height: 760))
         let project = try #require(try context.fetch(FetchDescriptor<Project>(sortBy: [SortDescriptor(\.sortIndex)])).first)
-        let pages: [(String, SidebarItem)] = [("today", .today), ("calendar", .calendar), ("timeline", .timeline),
+        let pages: [(String, SidebarItem)] = [("today", .today), ("calendar", .calendar),
+                                              ("month", .calendar), ("timeline", .timeline),
                                               ("stats", .stats), ("project", .project(project.persistentModelID))]
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             window.appearance = NSAppearance(named: appearance)
             for (page, selection) in pages {
+                state.calendar.isMonth = page == "month"
                 state.selection = selection
                 try await Task.sleep(nanoseconds: 700_000_000)
                 let view = try #require(window.contentView?.superview ?? window.contentView)

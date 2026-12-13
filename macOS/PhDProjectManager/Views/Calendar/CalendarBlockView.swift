@@ -257,6 +257,7 @@ struct TaskTrayView: View {
     @Query(sort: \Project.sortIndex) private var projects: [Project]
 
     @Binding var onlyUnscheduled: Bool
+    var onSchedule: ((TaskItem) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -281,13 +282,20 @@ struct TaskTrayView: View {
                         if !projectTasks.isEmpty {
                             Section(project.title.isEmpty ? L10n.text("Untitled project") : project.title) {
                                 ForEach(projectTasks) { task in
-                                    TrayTaskRow(task: task)
-                                        .draggable(TaskDrag.payload(for: task)) {
+                                    Group {
+                                        if let onSchedule {
+                                            Button { onSchedule(task) } label: { TrayTaskRow(task: task) }
+                                                .buttonStyle(.plain)
+                                        } else {
                                             TrayTaskRow(task: task)
-                                                .padding(8)
-                                                .frame(width: 220)
-                                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
                                         }
+                                    }
+                                    .draggable(TaskDrag.payload(for: task)) {
+                                        TrayTaskRow(task: task)
+                                            .padding(8)
+                                            .frame(width: 220)
+                                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                                    }
                                 }
                             }
                         }
@@ -296,10 +304,16 @@ struct TaskTrayView: View {
                 .listStyle(.sidebar)
             }
 
-            Text("Drag across an empty time slot to create an event, or drag a task onto the calendar.")
-                .font(.appCallout)
-                .foregroundStyle(.secondary)
-                .padding(10)
+            Group {
+                if onSchedule != nil {
+                    Text("Click a task or drag it onto a date. Double-click empty space to create an event.")
+                } else {
+                    Text("Drag across an empty time slot to create an event, or drag a task onto the calendar.")
+                }
+            }
+            .font(.appCallout)
+            .foregroundStyle(.secondary)
+            .padding(10)
         }
     }
 

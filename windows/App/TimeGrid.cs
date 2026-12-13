@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -132,21 +133,46 @@ public partial class MainWindow
             Child = new TextBlock { Text = day.Day.ToString(), FontSize = 17, FontWeight = FontWeights.SemiBold,
                 Foreground = today ? Brushes.White : (Brush)FindResource("Ink"),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
-        var button = FlatButton(Day(day),() => { calendarDate = day; weekCalendar = false; Refresh(); });
+        var button = FlatButton(Day(day),() => { calendarDate = day; period = CalendarPeriod.Day; Refresh(); });
         button.ToolTip = Day(day);
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
         button.Content = row;
         return button;
     }
 
-    private Button EventBlock(CalendarSlot slot, SolidColorBrush color)
+    private string EventSummary(PlannerEvent entry)
     {
-        var entry = slot.Event;
-        var height = (slot.EndMinute-slot.StartMinute)*HourHeight/60 - 3;
         var summary = $"{entry.Title}\n{Stamp(entry.Start)} – {Stamp(entry.End)}\n{Status(entry)}";
         if (entry.ActualStart is { } actual && entry.ActualEnd is { } end)
             summary += "\n" + T("Actual time ","实际工时 ") + Hours(end - actual);
         if (entry.Note.Length > 0) summary += "\n" + entry.Note;
+        return summary;
+    }
+
+    private IEnumerable<(string Label, Action Run)> EventActions(PlannerEvent entry)
+    {
+        if (entry.Status != EventStatus.Planned) yield break;
+        if (CanEdit(entry)) yield return (T("Edit event","编辑事件"),() => EditEvent(entry));
+        yield return (T("Record work","记录投入"),() => RecordEvent(entry));
+        yield return (T("Skip","本次未做"),() => SkipEvent(entry));
+        if (CanEdit(entry)) yield return (T("Delete","删除"),() => DeleteEvent(entry));
+    }
+
+    private static TextBlock? EventMark(PlannerEvent entry)
+    {
+        bool recorded = entry.Status == EventStatus.Completed;
+        bool skipped = entry.Status == EventStatus.Skipped;
+        if (!recorded && !skipped && entry.End > DateTimeOffset.Now) return null;
+        var mark = Symbol(recorded ? "\uE73E" : skipped ? "\uE711" : "\uE823",12);
+        mark.Foreground = ColorBrush(recorded ? "#05704A" : skipped ? "#626262" : "#9E4800");
+        return mark;
+    }
+
+    private Button EventBlock(CalendarSlot slot, SolidColorBrush color)
+    {
+        var entry = slot.Event;
+        var height = (slot.EndMinute-slot.StartMinute)*HourHeight/60 - 3;
+        var summary = EventSummary(entry);
         var menu = new ContextMenu { Placement = PlacementMode.Bottom };
         var button = FlatButton(summary,() => menu.IsOpen = true);
         button.VerticalAlignment = VerticalAlignment.Top;
@@ -160,13 +186,8 @@ public partial class MainWindow
         button.ClipToBounds = true;
         var text = new StackPanel();
         var title = new DockPanel();
-        if (entry.Status == EventStatus.Completed || entry.Status == EventStatus.Skipped ||
-            entry.Status == EventStatus.Planned && entry.End <= DateTimeOffset.Now)
+        if (EventMark(entry) is { } mark)
         {
-            bool recorded = entry.Status == EventStatus.Completed;
-            bool skipped = entry.Status == EventStatus.Skipped;
-            var mark = Symbol(recorded ? "\uE73E" : skipped ? "\uE711" : "\uE823",12);
-            mark.Foreground = ColorBrush(recorded ? "#05704A" : skipped ? "#626262" : "#9E4800");
             mark.Margin = new Thickness(0,2,4,0);
             mark.VerticalAlignment = VerticalAlignment.Top;
             title.Children.Add(mark);
@@ -192,16 +213,12 @@ public partial class MainWindow
         if (entry.Status == EventStatus.Planned)
         {
             menu.Items.Add(new Separator());
-            void Add(string label, Action action)
+            foreach (var (label,action) in EventActions(entry))
             {
                 var item = new MenuItem { Header = label };
                 item.Click += (_,_) => Run(action);
                 menu.Items.Add(item);
             }
-            if (CanEdit(entry)) Add(T("Edit event","编辑事件"),() => EditEvent(entry));
-            Add(T("Record work","记录投入"),() => RecordEvent(entry));
-            Add(T("Skip","本次未做"),() => SkipEvent(entry));
-            if (CanEdit(entry)) Add(T("Delete","删除"),() => DeleteEvent(entry));
         }
         return button;
     }

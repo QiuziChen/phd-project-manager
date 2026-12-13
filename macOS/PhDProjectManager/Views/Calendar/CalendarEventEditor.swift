@@ -34,6 +34,21 @@ struct CalendarEventDraft: Identifiable {
     let start: Date
     let end: Date
     var block: TimeBlock?
+    var initialTask: TaskItem?
+}
+
+extension CalendarEventDraft {
+    init(on day: Date, defaultHour: Int, now: Date, task: TaskItem? = nil) {
+        let cal = Calendar.app
+        let start: Date
+        if cal.isDate(day, inSameDayAs: now), let bounds = cal.dateInterval(of: .day, for: day) {
+            // Rounding up after 23:45 must not move a new event to tomorrow.
+            start = min(now.roundedUp(toMinutes: 15), bounds.end.addingTimeInterval(-900))
+        } else {
+            start = cal.date(bySettingHour: defaultHour, minute: 0, second: 0, of: day) ?? day
+        }
+        self.init(start: start, end: start.addingTimeInterval(Self.defaultDuration), initialTask: task)
+    }
 }
 
 struct CalendarEventEditor: View {
@@ -51,7 +66,7 @@ struct CalendarEventEditor: View {
         self.draft = draft
         _start = State(initialValue: draft.start)
         _end = State(initialValue: draft.end)
-        _selectedID = State(initialValue: draft.block?.task?.uid)
+        _selectedID = State(initialValue: (draft.block?.task ?? draft.initialTask)?.uid)
         _title = State(initialValue: draft.block?.standaloneTitle ?? draft.block?.task?.displayTitle ?? "")
     }
 

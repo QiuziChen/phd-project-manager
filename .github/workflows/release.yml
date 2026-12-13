@@ -90,7 +90,7 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Run planner tests
         run: dotnet run --project windows/Core.Tests/PhDProjectManager.Core.Tests.csproj -c Release
-      - name: Test agenda selection across WPF refreshes
+      - name: Test WPF agenda selection, project ordering and calendar navigation
         if: matrix.rid == 'win-x64'
         run: dotnet run --project windows/App.Tests/PhDProjectManager.App.Tests.csproj -c Release
       - name: Install Inno Setup

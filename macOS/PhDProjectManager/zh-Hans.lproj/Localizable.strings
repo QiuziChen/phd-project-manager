@@ -11,6 +11,7 @@
 "%@ · Log your work or skip this event." = "%@ · 请记录工时或标记本次未做。";
 "%@, %@" = "%@，%@";
 "%g hr" = "%g 小时";
+"%lld events" = "%lld 项事件";
 "%lld" = "%lld";
 "%lld awaiting review" = "%lld 项待确认";
 "%lld blocks" = "%lld 个事件";
@@ -62,6 +63,7 @@
 "Blocks awaiting review: %lld. You can review them later in Today." = "有 %lld 个事件待确认，可稍后在“今天”处理。";
 "Bottom Left" = "左下角";
 "Bottom Right" = "右下角";
+"Calendar view" = "日历视图";
 "Calendar" = "日历";
 "Calendar · %@" = "日历 · %@";
 "Cancel" = "取消";
@@ -70,6 +72,7 @@
 "Change the deadline" = "修改截止日期";
 "Check the actual times and event status before saving." = "保存前请检查实际起止时间和事件状态。";
 "Check the event title, task and dates before saving." = "保存前请检查事件标题、关联任务和起止时间。";
+"Click a task or drag it onto a date. Double-click empty space to create an event." = "点击任务或将任务拖到日期上。双击空白处新建事件。";
 "Close" = "关闭";
 "Collapsed" = "已折叠";
 "Color" = "颜色";
@@ -80,6 +83,7 @@
 "Completed late: %lld" = "逾期完成：%lld";
 "Completed: %lld" = "已完成任务：%lld";
 "Confirm a work session or complete a task to see it here. You can also select an earlier period." = "记录一次工作或完成任务后，即可在此查看。也可选择更早的时段。";
+"Could not save the project order." = "无法保存项目顺序。";
 "Could not update settings: %@" = "无法更新设置：%@";
 "Create" = "创建";
 "Create Event" = "创建事件";
@@ -109,6 +113,7 @@
 "Done" = "完成";
 "Drag a widget to move it" = "拖动小组件可调整位置";
 "Drag across an empty time slot to create an event, or drag a task onto the calendar." = "在空白时段拖动以创建事件，或将任务拖入日历。";
+"Drag to reorder projects" = "拖动可调整项目顺序";
 "Due %@ · %@" = "%@ 到期 · %@";
 "Due Within 7 Days" = "七天内到期";
 "Due next %@" = "下%@到期";
@@ -157,16 +162,22 @@
 "Milestone 1" = "里程碑 1";
 "Milestone name" = "里程碑名称";
 "Minutes" = "分钟";
+"Month" = "月";
 "Monthly Review" = "月度回顾";
+"Move Project Down" = "下移项目";
+"Move Project Up" = "上移项目";
 "New Event" = "新建事件";
 "New Project" = "新建项目";
 "Next %@" = "下%@";
 "Next %@ (⌘→)" = "下%@ (⌘→)";
+"Next Month (⌘→)" = "下个月 (⌘→)";
+"Next Month" = "下个月";
 "Next Week" = "下一周";
 "Next Week (⌘→)" = "下一周 (⌘→)";
 "Next period" = "下一期";
 "No actual time recorded for completed tasks this period." = "本期已完成任务没有实际工时记录。";
 "No confirmed time yet." = "还没有已确认的工时。";
+"No events on this day." = "当天暂无事件。";
 "No open tasks" = "没有未完成的任务";
 "No overdue tasks" = "没有逾期任务";
 "No projects in progress" = "没有进行中的项目";
@@ -206,6 +217,8 @@
 "Position" = "位置";
 "Previous %@" = "上%@";
 "Previous %@ (⌘←)" = "上%@ (⌘←)";
+"Previous Month (⌘←)" = "上个月 (⌘←)";
+"Previous Month" = "上个月";
 "Previous Week" = "上一周";
 "Previous Week (⌘←)" = "上一周 (⌘←)";
 "Previous period" = "上一期";
@@ -263,6 +276,7 @@
 "Tasks completed" = "已完成任务";
 "Text size" = "字号";
 "The calendar opens scrolled to this range; scroll or zoom (⌘− / ⌘=) to see more." = "日历打开时显示此时段。可滚动或缩放 (⌘− / ⌘=) 查看其他时段。";
+"This Month (⌘T)" = "本月 (⌘T)";
 "This Month" = "本月";
 "This Week" = "本周";
 "This Week (⌘T)" = "本周 (⌘T)";

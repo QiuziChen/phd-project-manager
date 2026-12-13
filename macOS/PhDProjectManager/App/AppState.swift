@@ -17,6 +17,7 @@ final class AppState {
     static let shared = AppState()
 
     var selection: SidebarItem? = .today
+    var calendar = CalendarNavigation()
     /// The block selected for review from a notification or the app.
     var confirmingBlock: TimeBlock?
     var showDailyReport = false
@@ -25,6 +26,14 @@ final class AppState {
 
     var awaitingCount = 0
     @ObservationIgnored private var mainWindow: NSWindow?
+
+    var windowTitle: String {
+        selection == .calendar ? calendar.title : "PhD Project Manager"
+    }
+
+    func updateWindowTitle() {
+        mainWindow?.title = windowTitle
+    }
 
     func openBlock(_ block: TimeBlock) {
         selection = .today
@@ -48,7 +57,7 @@ final class AppState {
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             window.collectionBehavior = [.fullScreenPrimary]
             window.identifier = NSUserInterfaceItemIdentifier("main")
-            window.title = "PhD Project Manager"
+            window.title = windowTitle
             window.isReleasedWhenClosed = false
             window.setContentSize(NSSize(width: 1180, height: 760))
             window.center()

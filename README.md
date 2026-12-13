@@ -26,7 +26,7 @@ PhD Project Manager is a desktop application for planning doctoral research and 
 
 | Feature | macOS | Windows 11 |
 | --- | --- | --- |
-| Calendar | Weekly grid with drag-and-drop scheduling and resizing | Day and week grids, agenda lists and click-to-schedule tasks |
+| Calendar | Week and month views, with drag-and-drop scheduling and event resizing in week view | Day, week and month views, agenda lists and click-to-schedule tasks |
 | Timeline | Expandable chart grouped by project, milestone, and task | Chronological list of work sessions and task completions |
 | Background reminders | Menu bar with a pending event count | System tray with event notifications |
 
@@ -77,7 +77,11 @@ Choose **English** or **简体中文**. Changes take effect immediately and pers
 3. When the event ends, open **Today** to confirm the actual start and end times or skip the event. Unconfirmed events stay in **Today** for later review.
 4. Open **Timeline** to inspect recorded work. In **Statistics**, select a week or month to review totals and write a note.
 
-Windows opens to the weekly calendar. Select a day header to focus on that day, or select the month to jump to a date. Click a task to schedule it, double-click an empty time slot to create an event, or click an event to see its details and actions. In narrow windows, use the button beside the month to show the task pane.
+**Project order.** Drag a project up or down in the sidebar. On macOS, you can also right-click a project and choose **Move Project Up** or **Move Project Down**. On Windows, focus the project and press **Alt+↑** or **Alt+↓**. The app saves the order locally and uses it in the calendar task pane. Project colors stay the same.
+
+**Month view.** In **Calendar**, select **Month**. Click a date number or the count of additional events to see the day's schedule. Double-click an empty area in a date cell or click its **+** button to create an event. The task pane starts collapsed in month view. Use the toolbar to open it.
+
+Windows opens to the weekly calendar. Select a day header to focus on that day, or select the month heading to jump to a date. Click a task to schedule it or an event to see its details and actions.
 
 Closing the main window keeps the app running. Use the menu bar on macOS or the system tray on Windows to reopen or quit the app.
 
@@ -118,7 +122,7 @@ Tests use in-memory or temporary databases. Set `TEST_RUNNER_SNAPSHOT_DIR` to an
 
 ### Windows build and tests
 
-Install the .NET 10 SDK on Windows 11. The first command starts the app. The other two test the core logic, SQLite storage and agenda selection in WPF using isolated databases.
+Install the .NET 10 SDK on Windows 11. The first command starts the app. The other two use isolated databases to test core logic, SQLite storage, project order, calendar navigation and agenda selection in WPF.
 
 ```
 dotnet run --project windows/App/PhDProjectManager.csproj

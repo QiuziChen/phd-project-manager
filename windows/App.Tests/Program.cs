@@ -50,6 +50,8 @@ public partial class MainWindow
             if (window.Find<DataGrid>().SelectedItem != null || window.Find<Button>(b => Equals(b.Content,"Skip")).IsEnabled)
                 throw new Exception("An unrelated pending event became actionable.");
             Console.WriteLine("Windows agenda refresh checks passed.");
+            window.CheckProjectOrder();
+            window.CheckMonthCalendar();
         }
         finally
         {
@@ -65,14 +67,14 @@ public partial class MainWindow
             throw new Exception("Event selection did not survive a refresh.");
     }
 
-    private T Find<T>(Func<T,bool>? filter = null) where T : DependencyObject
+    private T Find<T>(Func<T,bool>? filter = null, DependencyObject? scope = null) where T : DependencyObject
     {
         var root = (Grid)Content;
         var size = new Size(1100,720);
         root.Measure(size);
         root.Arrange(new Rect(size));
         root.UpdateLayout();
-        return Descendants(root).OfType<T>().Single(item => filter == null || filter(item));
+        return Descendants(scope ?? root).OfType<T>().Single(item => filter == null || filter(item));
     }
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)

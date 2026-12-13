@@ -30,7 +30,6 @@ public partial class MainWindow : Window
     private DateTime calendarDate = DateTime.Today;
     private DateTime timelineDate = DateTime.Today;
     private DateTime statisticsDate = DateTime.Today;
-    private bool weekCalendar = true;
     private bool monthStatistics;
     private bool closing;
     private string language;

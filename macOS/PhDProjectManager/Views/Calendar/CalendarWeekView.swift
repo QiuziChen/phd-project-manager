@@ -1,15 +1,51 @@
 import SwiftUI
 import SwiftData
 
+/// Keep the selected period and each view's tray while visiting other sidebar pages.
+struct CalendarNavigation {
+    var anchor = Date()
+    var isMonth = false
+    private var weekTray = true
+    private var monthTray = false
+
+    var showsTray: Bool {
+        get { isMonth ? monthTray : weekTray }
+        set {
+            if isMonth { monthTray = newValue } else { weekTray = newValue }
+        }
+    }
+
+    var weekStart: Date { Calendar.app.startOfWeek(for: anchor) }
+
+    var title: String {
+        let period = isMonth ? Fmt.monthYear(anchor) : Fmt.weekRange(starting: weekStart)
+        return L10n.text("Calendar · \(period)")
+    }
+
+    mutating func shift(_ direction: Int) {
+        let calendar = Calendar.app
+        let base = isMonth ? calendar.dateInterval(of: .month, for: anchor)?.start ?? anchor : anchor
+        anchor = calendar.date(byAdding: isMonth ? .month : .weekOfYear, value: direction, to: base) ?? anchor
+    }
+
+    func suggestedDay(now: Date) -> Date {
+        let calendar = Calendar.app
+        let interval = calendar.dateInterval(of: isMonth ? .month : .weekOfYear, for: anchor)
+        if let interval, now >= interval.start, now < interval.end { return now }
+        return isMonth ? interval?.start ?? anchor : weekStart
+    }
+}
+
 struct CalendarWeekView: View {
     @Environment(\.modelContext) private var context
-    @State private var weekStart = Calendar.app.startOfWeek(for: Date())
-    @State private var showTray = true
+    @Environment(AppState.self) private var appState
     @State private var onlyUnscheduled = false
     @State private var eventDraft: CalendarEventDraft?
     @AppStorage(Keys.calendarStartHour) private var startHour = 10
     @AppStorage(Keys.calendarEndHour) private var endHour = 20
     @AppStorage(Keys.calendarZoom) private var zoom = 1.0
+
+    private var page: CalendarNavigation { appState.calendar }
 
     /// Hours that fill the visible area when the calendar opens; the rest of the day scrolls.
     private var viewport: Range<Int> {
@@ -18,62 +54,88 @@ struct CalendarWeekView: View {
     }
 
     var body: some View {
+        @Bindable var state = appState
         HSplitView {
-            if showTray {
-                TaskTrayView(onlyUnscheduled: $onlyUnscheduled)
+            if page.showsTray {
+                TaskTrayView(onlyUnscheduled: $onlyUnscheduled,
+                             onSchedule: page.isMonth ? { newEvent(task: $0) } : nil)
                     .frame(minWidth: 170, idealWidth: 200, maxWidth: 240)
             }
-            WeekTimeline(weekStart: weekStart, editable: true, viewportHours: viewport, zoom: zoom,
-                         onUnschedule: removeEvent, onNewEvent: { start, end in
-                             eventDraft = CalendarEventDraft(start: start, end: end)
-                         }, onEditEvent: { block in
-                             eventDraft = CalendarEventDraft(start: block.start, end: block.end, block: block)
-                         })
-                .padding(.horizontal, 10)
-                .padding(.top, 2)
-                .frame(minWidth: 0, maxWidth: .infinity)
+            Group {
+                if page.isMonth {
+                    CalendarMonthView(anchor: page.anchor, onNew: { day, task in newEvent(on: day, task: task) },
+                                      onEdit: editEvent, onUnschedule: removeEvent)
+                } else {
+                    WeekTimeline(weekStart: page.weekStart, editable: true, viewportHours: viewport, zoom: zoom,
+                                 onUnschedule: removeEvent, onNewEvent: { start, end in
+                                     eventDraft = CalendarEventDraft(start: start, end: end)
+                                 }, onEditEvent: editEvent)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 2)
+            .frame(minWidth: 0, maxWidth: .infinity)
         }
         .sheet(item: $eventDraft) { draft in
             CalendarEventEditor(draft: draft)
         }
-        .navigationTitle("Calendar · \(Fmt.weekRange(starting: weekStart))")
+        .navigationTitle(page.title)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("New Event", systemImage: "plus", action: newEvent)
+                Picker("Calendar view", selection: $state.calendar.isMonth) {
+                    Text("Week").tag(false)
+                    Text("Month").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button("New Event", systemImage: "plus") { newEvent() }
                     .help("Create a calendar event")
             }
             ToolbarItem(placement: .primaryAction) {
-                Button { showTray.toggle() } label: {
+                Button { appState.calendar.showsTray.toggle() } label: {
                     Label("Task Tray", systemImage: "sidebar.leading")
                 }
-                .help(showTray ? L10n.text("Hide Task Tray") : L10n.text("Show Task Tray"))
+                .help(page.showsTray ? L10n.text("Hide Task Tray") : L10n.text("Show Task Tray"))
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                Button { shift(-1) } label: { Label("Previous Week", systemImage: "chevron.left") }
-                    .keyboardShortcut(.leftArrow, modifiers: .command)
-                    .help("Previous Week (⌘←)")
-                Button("Today") { weekStart = Calendar.app.startOfWeek(for: Date()) }
+                Button { appState.calendar.shift(-1) } label: {
+                    Label(page.isMonth ? L10n.text("Previous Month") : L10n.text("Previous Week"), systemImage: "chevron.left")
+                }
+                .keyboardShortcut(.leftArrow, modifiers: .command)
+                .help(page.isMonth ? L10n.text("Previous Month (⌘←)") : L10n.text("Previous Week (⌘←)"))
+                Button("Today") { appState.calendar.anchor = Date() }
                     .keyboardShortcut("t", modifiers: .command)
-                    .help("This Week (⌘T)")
-                Button { shift(1) } label: { Label("Next Week", systemImage: "chevron.right") }
-                    .keyboardShortcut(.rightArrow, modifiers: .command)
-                    .help("Next Week (⌘→)")
+                    .help(page.isMonth ? L10n.text("This Month (⌘T)") : L10n.text("This Week (⌘T)"))
+                Button { appState.calendar.shift(1) } label: {
+                    Label(page.isMonth ? L10n.text("Next Month") : L10n.text("Next Week"), systemImage: "chevron.right")
+                }
+                .keyboardShortcut(.rightArrow, modifiers: .command)
+                .help(page.isMonth ? L10n.text("Next Month (⌘→)") : L10n.text("Next Week (⌘→)"))
             }
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button { zoom = max(0.6, zoom - 0.15) } label: {
-                    Label("Zoom Out", systemImage: "minus.magnifyingglass")
+            if !page.isMonth {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button { zoom = max(0.6, zoom - 0.15) } label: {
+                        Label("Zoom Out", systemImage: "minus.magnifyingglass")
+                    }
+                    .keyboardShortcut("-", modifiers: .command)
+                    .disabled(zoom <= 0.6)
+                    .help("Show more hours (⌘−)")
+                    Button { zoom = min(2.0, zoom + 0.15) } label: {
+                        Label("Zoom In", systemImage: "plus.magnifyingglass")
+                    }
+                    .keyboardShortcut("=", modifiers: .command)
+                    .disabled(zoom >= 2.0)
+                    .help("Taller hours (⌘=)")
                 }
-                .keyboardShortcut("-", modifiers: .command)
-                .disabled(zoom <= 0.6)
-                .help("Show more hours (⌘−)")
-                Button { zoom = min(2.0, zoom + 0.15) } label: {
-                    Label("Zoom In", systemImage: "plus.magnifyingglass")
-                }
-                .keyboardShortcut("=", modifiers: .command)
-                .disabled(zoom >= 2.0)
-                .help("Taller hours (⌘=)")
             }
         }
+    }
+
+    private func editEvent(_ block: TimeBlock) {
+        eventDraft = CalendarEventDraft(start: block.start, end: block.end, block: block)
     }
 
     private func removeEvent(_ block: TimeBlock) {
@@ -83,20 +145,13 @@ struct CalendarWeekView: View {
         Scheduler.commit(context)
         guard let task else { return }
         if task.state() != .unscheduled { onlyUnscheduled = false }
-        showTray = true
+        appState.calendar.showsTray = true
     }
 
-    private func shift(_ direction: Int) {
-        weekStart = Calendar.app.date(byAdding: .weekOfYear, value: direction, to: weekStart) ?? weekStart
-    }
-
-    private func newEvent() {
-        let calendar = Calendar.app
+    private func newEvent(on day: Date? = nil, task: TaskItem? = nil) {
         let now = Date()
-        let start = calendar.isDate(weekStart, inSameDayAs: calendar.startOfWeek(for: now))
-            ? now.roundedUp(toMinutes: 15)
-            : calendar.date(bySettingHour: viewport.lowerBound, minute: 0, second: 0, of: weekStart) ?? weekStart
-        eventDraft = CalendarEventDraft(start: start, end: start.addingTimeInterval(CalendarEventDraft.defaultDuration))
+        eventDraft = CalendarEventDraft(on: day ?? page.suggestedDay(now: now), defaultHour: viewport.lowerBound,
+                                        now: now, task: task)
     }
 }
 
@@ -359,12 +414,7 @@ struct WeekTimeline: View {
     }
 
     private func handleDrop(items: [String], location: CGPoint, colW: CGFloat, hourHeight: CGFloat) -> Bool {
-        guard let raw = items.first, raw.hasPrefix(TaskDrag.prefix),
-              let uid = UUID(uuidString: String(raw.dropFirst(TaskDrag.prefix.count)))
-        else { return false }
-
-        let descriptor = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.uid == uid })
-        guard let task = try? context.fetch(descriptor).first, !task.isCompleted else { return false }
+        guard let task = TaskDrag.task(from: items, in: context) else { return false }
 
         let dayIndex = min(6, max(0, Int((location.x - timeColWidth) / colW)))
         var minutes = hours.lowerBound * 60 + Int((location.y / hourHeight * 60 / 15).rounded(.down)) * 15
@@ -382,6 +432,15 @@ struct WeekTimeline: View {
 enum TaskDrag {
     static let prefix = "phdtask:"
     static func payload(for task: TaskItem) -> String { prefix + task.uid.uuidString }
+
+    static func task(from items: [String], in context: ModelContext) -> TaskItem? {
+        guard let raw = items.first, raw.hasPrefix(prefix),
+              let uid = UUID(uuidString: String(raw.dropFirst(prefix.count))) else { return nil }
+        let descriptor = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.uid == uid })
+        guard let task = try? context.fetch(descriptor).first, !task.isCompleted,
+              task.project?.isArchived != true else { return nil }
+        return task
+    }
 }
 
 struct BlockSegment: Identifiable {

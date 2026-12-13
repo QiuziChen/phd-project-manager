@@ -131,6 +131,7 @@ enum Fmt {
     private static let dayNumberLabel = DateLabel("d", "d")
     private static let fullDayLabel = DateLabel("EEEE, MMMM d, yyyy", "yyyy年M月d日 EEEE")
     private static let monthDayLabel = DateLabel("MMM d", "M月d日")
+    private static let monthYearLabel = DateLabel("MMMM yyyy", "yyyy年M月")
 
     static func weekRange(starting start: Date) -> String {
         let end = Calendar.app.date(byAdding: .day, value: 6, to: start) ?? start
@@ -144,6 +145,7 @@ enum Fmt {
     static func dayNumber(_ d: Date) -> String { dayNumberLabel.string(d) }
     static func fullDay(_ d: Date, language: AppLanguage = .current) -> String { fullDayLabel.string(d, language: language) }
     static func monthDay(_ d: Date) -> String { monthDayLabel.string(d) }
+    static func monthYear(_ d: Date, language: AppLanguage = .current) -> String { monthYearLabel.string(d, language: language) }
 
     /// Include dates when an interval crosses midnight.
     static func range(_ s: Date, _ e: Date) -> String {
