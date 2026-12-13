@@ -119,6 +119,29 @@ struct SchedulerTests {
         #expect(event.workInterval == nil && !task.isCompleted)
     }
 
+    @Test func reviewRequiresThePlannedStartButNotThePlannedEnd() {
+        let future = block(60, 30)
+        let running = block(-15, 60)
+        let now = Date()
+        #expect(!Scheduler.recordWork(future, actualStart: running.start, actualEnd: now,
+                                      completeTask: true, in: context))
+        Scheduler.skip(future)
+        #expect(future.status == .planned && future.respondedAt == nil)
+        #expect(future.isEditable && future.workInterval == nil && !task.isCompleted)
+        #expect(Scheduler.recordWork(running, actualStart: running.start, actualEnd: now, in: context))
+        let stopped = block(-10, 30)
+        Scheduler.skip(stopped)
+        #expect(stopped.status == .skipped)
+    }
+
+    @Test func awaitingReviewTakesPriorityOverFuturePlans() {
+        let past = block(-90, 60)
+        _ = block(60, 30)
+        #expect(task.state() == .awaiting)
+        Scheduler.skip(past)
+        #expect(task.state() == .scheduled)
+    }
+
     @Test func moveAcrossDaysAndResizeRespectsMinimum() {
         let b = block(60, 60)
         let start = b.start

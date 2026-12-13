@@ -53,6 +53,7 @@ extension CalendarEventDraft {
 
 struct CalendarEventEditor: View {
     let draft: CalendarEventDraft
+    let onSave: (Date) -> Void
     @Query(sort: \Project.sortIndex) private var projects: [Project]
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -62,8 +63,9 @@ struct CalendarEventEditor: View {
     @State private var title: String
     @State private var saveFailed = false
 
-    init(draft: CalendarEventDraft) {
+    init(draft: CalendarEventDraft, onSave: @escaping (Date) -> Void) {
         self.draft = draft
+        self.onSave = onSave
         _start = State(initialValue: draft.start)
         _end = State(initialValue: draft.end)
         _selectedID = State(initialValue: (draft.block?.task ?? draft.initialTask)?.uid)
@@ -128,6 +130,7 @@ struct CalendarEventEditor: View {
                     }
                     if saved {
                         Scheduler.commit(context)
+                        onSave(start)
                         dismiss()
                     } else {
                         saveFailed = true

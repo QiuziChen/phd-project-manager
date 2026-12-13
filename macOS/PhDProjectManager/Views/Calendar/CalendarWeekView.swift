@@ -3,10 +3,29 @@ import SwiftData
 
 /// Keep the selected period and each view's tray while visiting other sidebar pages.
 struct CalendarNavigation {
-    var anchor = Date()
+    private let defaults: UserDefaults
+    private(set) var anchor = Calendar.app.startOfDay(for: Date())
+    private var preferredMonthDay: Int?
+    var firstWeekday: Int {
+        didSet { defaults.set(firstWeekday, forKey: Keys.firstDayOfWeek) }
+    }
     var isMonth = false
     private var weekTray = true
     private var monthTray = false
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let saved = defaults.integer(forKey: Keys.firstDayOfWeek)
+        firstWeekday = (1...7).contains(saved) ? saved : Calendar.app.firstWeekday
+    }
+
+    /// Keep the user's display setting separate from Monday-based reporting.
+    var displayCalendar: Calendar {
+        var calendar = Calendar.app
+        calendar.locale = AppLanguage.current.locale
+        calendar.firstWeekday = firstWeekday
+        return calendar
+    }
 
     var showsTray: Bool {
         get { isMonth ? monthTray : weekTray }
@@ -15,24 +34,32 @@ struct CalendarNavigation {
         }
     }
 
-    var weekStart: Date { Calendar.app.startOfWeek(for: anchor) }
+    var weekStart: Date { displayCalendar.startOfWeek(for: anchor) }
 
     var title: String {
         let period = isMonth ? Fmt.monthYear(anchor) : Fmt.weekRange(starting: weekStart)
         return L10n.text("Calendar · \(period)")
     }
 
-    mutating func shift(_ direction: Int) {
-        let calendar = Calendar.app
-        let base = isMonth ? calendar.dateInterval(of: .month, for: anchor)?.start ?? anchor : anchor
-        anchor = calendar.date(byAdding: isMonth ? .month : .weekOfYear, value: direction, to: base) ?? anchor
+    mutating func select(_ date: Date) {
+        anchor = displayCalendar.startOfDay(for: date)
+        preferredMonthDay = nil
     }
 
-    func suggestedDay(now: Date) -> Date {
-        let calendar = Calendar.app
-        let interval = calendar.dateInterval(of: isMonth ? .month : .weekOfYear, for: anchor)
-        if let interval, now >= interval.start, now < interval.end { return now }
-        return isMonth ? interval?.start ?? anchor : weekStart
+    mutating func shift(_ direction: Int) {
+        let calendar = displayCalendar
+        guard isMonth else {
+            if let next = calendar.date(byAdding: .weekOfYear, value: direction, to: anchor) { select(next) }
+            return
+        }
+        // A short month clamps the selected date only until the preferred day exists again.
+        let preferred = preferredMonthDay ?? calendar.component(.day, from: anchor)
+        guard let start = calendar.dateInterval(of: .month, for: anchor)?.start,
+              let target = calendar.date(byAdding: .month, value: direction, to: start),
+              let length = calendar.range(of: .day, in: .month, for: target)?.count,
+              let next = calendar.date(byAdding: .day, value: min(preferred, length) - 1, to: target) else { return }
+        preferredMonthDay = preferred
+        anchor = next
     }
 }
 
@@ -40,6 +67,7 @@ struct CalendarWeekView: View {
     @Environment(\.modelContext) private var context
     @Environment(AppState.self) private var appState
     @State private var onlyUnscheduled = false
+    @State private var showingDatePicker = false
     @State private var eventDraft: CalendarEventDraft?
     @AppStorage(Keys.calendarStartHour) private var startHour = 10
     @AppStorage(Keys.calendarEndHour) private var endHour = 20
@@ -63,7 +91,8 @@ struct CalendarWeekView: View {
             }
             Group {
                 if page.isMonth {
-                    CalendarMonthView(anchor: page.anchor, onNew: { day, task in newEvent(on: day, task: task) },
+                    CalendarMonthView(anchor: page.anchor, calendar: page.displayCalendar,
+                                      onNew: { day, task in newEvent(on: day, task: task) },
                                       onEdit: editEvent, onUnschedule: removeEvent)
                 } else {
                     WeekTimeline(weekStart: page.weekStart, editable: true, viewportHours: viewport, zoom: zoom,
@@ -77,7 +106,7 @@ struct CalendarWeekView: View {
             .frame(minWidth: 0, maxWidth: .infinity)
         }
         .sheet(item: $eventDraft) { draft in
-            CalendarEventEditor(draft: draft)
+            CalendarEventEditor(draft: draft) { appState.calendar.select($0) }
         }
         .navigationTitle(page.title)
         .toolbar {
@@ -101,12 +130,24 @@ struct CalendarWeekView: View {
                 .help(page.showsTray ? L10n.text("Hide Task Tray") : L10n.text("Show Task Tray"))
             }
             ToolbarItemGroup(placement: .primaryAction) {
+                Button("Go to Date", systemImage: "calendar") { showingDatePicker = true }
+                    .labelStyle(.iconOnly)
+                    .help("Go to Date")
+                    .popover(isPresented: $showingDatePicker) {
+                        DatePicker("Go to Date", selection: Binding(
+                            get: { page.anchor },
+                            set: { appState.calendar.select($0); showingDatePicker = false }
+                        ), displayedComponents: .date)
+                        .datePickerStyle(.graphical)
+                        .labelsHidden()
+                        .padding()
+                    }
                 Button { appState.calendar.shift(-1) } label: {
                     Label(page.isMonth ? L10n.text("Previous Month") : L10n.text("Previous Week"), systemImage: "chevron.left")
                 }
                 .keyboardShortcut(.leftArrow, modifiers: .command)
                 .help(page.isMonth ? L10n.text("Previous Month (⌘←)") : L10n.text("Previous Week (⌘←)"))
-                Button("Today") { appState.calendar.anchor = Date() }
+                Button("Today") { appState.calendar.select(Date()) }
                     .keyboardShortcut("t", modifiers: .command)
                     .help(page.isMonth ? L10n.text("This Month (⌘T)") : L10n.text("This Week (⌘T)"))
                 Button { appState.calendar.shift(1) } label: {
@@ -150,7 +191,7 @@ struct CalendarWeekView: View {
 
     private func newEvent(on day: Date? = nil, task: TaskItem? = nil) {
         let now = Date()
-        eventDraft = CalendarEventDraft(on: day ?? page.suggestedDay(now: now), defaultHour: viewport.lowerBound,
+        eventDraft = CalendarEventDraft(on: day ?? page.anchor, defaultHour: viewport.lowerBound,
                                         now: now, task: task)
     }
 }
@@ -272,7 +313,9 @@ struct WeekTimeline: View {
     private func grid(colW: CGFloat, hourHeight: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             GridBackground(hourHeight: hourHeight, timeColWidth: timeColWidth, colW: colW, todayIndex: todayIndex,
-                           hours: hours, shadeWeekend: !compact)
+                           hours: hours, weekendColumns: compact ? [] : days.enumerated().compactMap {
+                               cal.isDateInWeekend($0.element) ? $0.offset : nil
+                           })
                 .allowsHitTesting(false)
 
             if let onNewEvent {
@@ -464,13 +507,12 @@ private struct GridBackground: View {
     let colW: CGFloat
     let todayIndex: Int?
     var hours: Range<Int> = 0..<24
-    var shadeWeekend = false
+    let weekendColumns: [Int]
 
     var body: some View {
         Canvas { ctx, size in
-            if shadeWeekend {
-                // Saturday and Sunday (the week starts on Monday).
-                let rect = CGRect(x: timeColWidth + 5 * colW, y: 0, width: 2 * colW, height: size.height)
+            for index in weekendColumns {
+                let rect = CGRect(x: timeColWidth + CGFloat(index) * colW, y: 0, width: colW, height: size.height)
                 ctx.fill(Path(rect), with: .color(Color.primary.opacity(0.025)))
             }
             if let t = todayIndex {

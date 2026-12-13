@@ -18,6 +18,12 @@ public partial class MainWindow
         var previousSelection = selectedNode;
         try
         {
+            var firstMilestone = store.SaveMilestone(null, first, "Draft");
+            var firstTask = store.SaveTask(null, firstMilestone, "Read", 30, null, "");
+            var secondMilestone = store.SaveMilestone(null, second, "Revision");
+            var secondTask = store.SaveTask(null, secondMilestone, "Write", 30, null, "");
+            var anotherTask = store.SaveTask(null, secondMilestone, "Check", 30, null, "");
+            store.SetTaskCompleted(store.SaveTask(null, secondMilestone, "Done", 30, null, ""), true);
             Refresh();
             Link(first).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (FocusManager.GetFocusedElement(this) != Link(first))
@@ -32,6 +38,8 @@ public partial class MainWindow
             var rows = Descendants(Navigation).OfType<Button>().ToList();
             if (rows.IndexOf(Link(second)) >= rows.IndexOf(Link(first)))
                 throw new Exception("The sidebar did not reflect the new project order.");
+            if (!EventTaskChoices().Select(c => c.Id).SequenceEqual([null, secondTask, anotherTask, firstTask]))
+                throw new Exception("The event editor did not follow the sidebar order or included a completed task.");
             Link(second).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (SelectedProjectId() != second || Heading.Text != "Second")
                 throw new Exception("Project navigation failed after reordering.");
@@ -44,6 +52,8 @@ public partial class MainWindow
             MoveProject(first, second, after: false);
             if (SelectedProjectId() != second || Heading.Text != "Second")
                 throw new Exception("Reordering changed the project displayed after deletion.");
+            if (!EventTaskChoices().Select(c => c.Id).SequenceEqual([null, firstTask, secondTask, anotherTask]))
+                throw new Exception("The event editor retained the previous project order.");
             Console.WriteLine("Windows sidebar project order checks passed.");
         }
         finally

@@ -47,9 +47,8 @@ public partial class MainWindow
         {
             var e = (table.SelectedItem as EventRow)?.Event;
             selectedEvents[agenda] = e?.Id;
-            var planned = e?.Status == EventStatus.Planned;
             var editable = e != null && CanEdit(e);
-            record.IsEnabled = skip.IsEnabled = planned;
+            record.IsEnabled = skip.IsEnabled = e?.CanReviewAt(DateTimeOffset.Now) == true;
             edit.IsEnabled = delete.IsEnabled = editable;
             var texts = new List<string>();
             if (e?.ActualStart is DateTimeOffset from && e.ActualEnd is DateTimeOffset to)

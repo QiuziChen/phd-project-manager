@@ -128,6 +128,7 @@ struct RootView: View {
         }
 
         .font(.appBody)
+        .environment(\.calendar, appState.calendar.displayCalendar)
         .onChange(of: appState.windowTitle) { appState.updateWindowTitle() }
         .id(textSize)   // fonts are read when views are built: rebuild when the setting changes
         .environment(\.appearsActive, true)
@@ -190,12 +191,18 @@ struct RootView: View {
     }
 
     private func deleteProject(_ project: Project) {
-        if appState.selection == .project(project.persistentModelID) {
-            appState.selection = .today
-        }
+        appState.selectAfterDeleting(project, from: projects)
         for task in project.allTasks { NotificationService.shared.clearDelivered(for: task) }
         context.delete(project)
         Scheduler.commit(context)
+    }
+}
+
+extension AppState {
+    func selectAfterDeleting(_ project: Project, from projects: [Project]) {
+        guard selection == .project(project.persistentModelID) else { return }
+        let next = projects.first { !$0.isArchived && $0.uid != project.uid }
+        selection = next.map { .project($0.persistentModelID) } ?? .today
     }
 }
 

@@ -72,7 +72,7 @@ extension Color {
 }
 
 extension Calendar {
-    /// Weeks start on Monday.
+    /// Reporting weeks and saved review notes always start on Monday.
     static var app: Calendar {
         var c = Calendar(identifier: .gregorian)
         c.locale = Locale(identifier: "en_US_POSIX")

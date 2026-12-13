@@ -20,7 +20,8 @@ internal enum Section { Today, Calendar, Projects, Timeline, Statistics, Setting
 
 public partial class MainWindow : Window
 {
-    private readonly PlannerStore store;
+    private readonly PlannerStorage storage;
+    private PlannerStore store => storage.Store;
     private readonly Forms.NotifyIcon tray;
     private readonly System.Drawing.Icon trayIcon;
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(25) };
@@ -33,7 +34,7 @@ public partial class MainWindow : Window
     private DateTime statisticsDate = DateTime.Today;
     private bool monthStatistics;
     private bool closing;
-    private string language;
+    private string language = "system";
     private bool zh;
     private bool remindersEnabled;
     private DateTime renderedDay;
@@ -42,7 +43,7 @@ public partial class MainWindow : Window
     private Snapshot data;
     private string T(string english, string chinese) => zh ? chinese : english;
 
-    internal MainWindow(PlannerStore planner)
+    internal MainWindow(PlannerStorage storage)
     {
         InitializeComponent();
         Width = Math.Max(MinWidth, Math.Min(Width, SystemParameters.WorkArea.Width - 32));
@@ -52,11 +53,8 @@ public partial class MainWindow : Window
             Sidebar.Width = e.NewSize.Width < 1040 ? 162 : 206;
             Brand.FontSize = e.NewSize.Width < 1040 ? 13 : 15;
         };
-        store = planner;
-        language = store.GetSetting("language") ?? "system";
-        firstDayOfWeek = Enum.TryParse<DayOfWeek>(store.GetSetting("firstDayOfWeek"),out var day) && Enum.IsDefined(day)
-            ? day : DayOfWeek.Monday;
-        remindersEnabled = store.GetSetting("reminders") != "off";
+        this.storage = storage;
+        ReadSettings();
         data = store.Read();
         using var icon = Application.GetResourceStream(new Uri("App.ico", UriKind.Relative))!.Stream;
         BrandIcon.Source = new IconBitmapDecoder(icon,BitmapCreateOptions.None,BitmapCacheOption.OnLoad)
@@ -74,6 +72,15 @@ public partial class MainWindow : Window
         clock.Tick += (_, _) => Run(Tick);
         clock.Start();
         Run(Tick);
+    }
+
+    private void ReadSettings()
+    {
+        language = store.GetSetting("language") ?? "system";
+        firstDayOfWeek = Enum.TryParse<DayOfWeek>(store.GetSetting("firstDayOfWeek"),out var day) && Enum.IsDefined(day)
+            ? day : DayOfWeek.Monday;
+        ReadCalendarDisplaySettings();
+        remindersEnabled = store.GetSetting("reminders") != "off";
     }
 
     private void ApplyLanguage()
@@ -215,6 +222,7 @@ public partial class MainWindow : Window
         panel.Children.Add(weekStart);
         panel.Children.Add(Hint(T("Applies to the calendar and date pickers. Weekly reviews still start on Monday.",
             "适用于日历和日期选择器。每周回顾仍从周一开始。")));
+        CalendarDisplaySettings(panel);
         panel.Children.Add(Sub(T("Reminders", "提醒")));
         var enabled = new CheckBox { Content = T("Notify me when a scheduled event ends", "日历事件结束后提醒我"), IsChecked = remindersEnabled };
         enabled.Click += (_, _) => Run(() => {
@@ -224,6 +232,7 @@ public partial class MainWindow : Window
         panel.Children.Add(enabled);
         panel.Children.Add(Hint(T("Closing the window leaves the planner in the system tray. To exit, choose Quit from the tray menu.",
             "关闭窗口后，应用会在系统托盘中继续运行。要完全退出，请在托盘菜单中选择“退出”。")));
+        StorageSettings(panel);
         var version = typeof(App).Assembly.GetName().Version;
         panel.Children.Add(Hint(T("Version ", "版本 ") + version?.ToString(3)));
         return Scroll(new Border { Child = panel, Background = Brushes.White, CornerRadius = new CornerRadius(8),

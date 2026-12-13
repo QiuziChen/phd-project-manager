@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,13 +16,29 @@ public partial class MainWindow
     {
         var app = new App();
         app.InitializeComponent();
-        using var db = new PlannerStore(":memory:");
+        var folder = Directory.CreateTempSubdirectory("phd-window-");
+        try
+        {
+            using var storage = new PlannerStorage(folder.FullName);
+            storage.Open();
+            CheckWindows(storage);
+        }
+        finally
+        {
+            app.Shutdown();
+            folder.Delete(recursive: true);
+        }
+    }
+
+    private static void CheckWindows(PlannerStorage storage)
+    {
+        var db = storage.Store;
         db.SetSetting("language","en");
         db.SetSetting("reminders","off");
         var day = DateTime.Today.AddDays(-1);
         long Add(int hour) => db.SaveEvent(null,null,"Same title",At(day.AddHours(hour)),At(day.AddHours(hour+1)));
         long first = Add(10), second = Add(12);
-        var window = new MainWindow(db);
+        var window = new MainWindow(storage);
         try
         {
             window.calendarDate = day;
@@ -54,12 +71,13 @@ public partial class MainWindow
             window.CheckMonthCalendar();
             window.CheckMonthPopup();
             window.CheckWeekStart();
+            window.CheckReviewActions();
+            CheckStorageSettings();
         }
         finally
         {
             window.closing = true;
             window.Close();
-            app.Shutdown();
         }
     }
 

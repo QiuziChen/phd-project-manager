@@ -37,7 +37,7 @@ enum Scheduler {
     static func recordWork(_ block: TimeBlock, actualStart: Date, actualEnd: Date,
                            note: String = "", completeTask: Bool = false, in context: ModelContext) -> Bool {
         let now = Date()
-        guard block.canReview, !completeTask || block.task != nil,
+        guard block.canReview, block.start < now, !completeTask || block.task != nil,
               actualEnd > actualStart, actualEnd <= now else { return false }
         block.actualStart = actualStart
         block.actualEnd = actualEnd
@@ -50,9 +50,10 @@ enum Scheduler {
     }
 
     static func skip(_ block: TimeBlock) {
-        guard block.canReview else { return }
+        let now = Date()
+        guard block.canReview, block.start < now else { return }
         block.status = .skipped
-        block.respondedAt = Date()
+        block.respondedAt = now
         NotificationService.shared.clearDelivered(for: block)
     }
 

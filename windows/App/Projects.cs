@@ -194,11 +194,12 @@ public partial class MainWindow
         row.Children.Add(check);
         var now = DateTimeOffset.Now;
         var planned = entries.Where(e => e.Status == EventStatus.Planned);
-        var next = planned.FirstOrDefault(e => e.End > now) ?? planned.LastOrDefault();
+        var awaiting = planned.FirstOrDefault(e => e.End <= now);
+        var next = planned.FirstOrDefault(e => e.End > now);
         var status = done ? ProjectBadge(T("Completed","已完成"),ColorBrush("#0F6B38"),ColorBrush("#E0F5E9"))
+            : awaiting != null ? ProjectBadge(Status(awaiting),ColorBrush("#8A4600"),ColorBrush("#FFF0DB"))
             : next == null ? ProjectBadge(T("Unscheduled","未排期"),(Brush)FindResource("Muted"),ColorBrush("#F0F0F0"))
-            : next.End <= now ? ProjectBadge(Status(next),ColorBrush("#8A4600"),ColorBrush("#FFF0DB"))
-            : ProjectBadge(next.Start <= now ? Status(next) : T("Scheduled","已排期"),(Brush)FindResource("Accent"),ColorBrush("#E4F1FF"));
+            : ProjectBadge(T("Scheduled","已排期"),(Brush)FindResource("Accent"),ColorBrush("#E4F1FF"));
         DockPanel.SetDock(status,Dock.Right);
         row.Children.Add(status);
         var text = new StackPanel();
@@ -207,7 +208,8 @@ public partial class MainWindow
             Foreground = (Brush)FindResource(done ? "Muted" : "Ink") });
         var info = T($"Estimate {task.EstimatedMinutes} min",$"预计 {task.EstimatedMinutes} 分钟");
         if (task.Due is { } due) info += T("  ·  Due ","  ·  截止 ") + Stamp(due);
-        if (!done && next != null) info += T("  ·  Scheduled ","  ·  排期 ") + Stamp(next.Start);
+        if (!done && next != null)
+            info += (next.Start <= now ? T("  ·  In progress since ","  ·  进行中，开始于 ") : T("  ·  Scheduled ","  ·  排期 ")) + Stamp(next.Start);
         text.Children.Add(new TextBlock { Text = info, FontSize = 12, Foreground = (Brush)FindResource("Muted"),
             Margin = new Thickness(0,3,0,0), TextWrapping = TextWrapping.Wrap });
         var details = new StackPanel { Margin = new Thickness(48,0,0,4) };

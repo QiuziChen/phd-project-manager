@@ -64,6 +64,9 @@
 "Bottom Left" = "左下角";
 "Bottom Right" = "右下角";
 "Calendar view" = "日历视图";
+"First day of the week" = "每周起始日";
+"Applies to calendars and date pickers. Weekly reviews still start on Monday." = "适用于日历和日期选择器。每周回顾仍从周一开始。";
+"Go to Date" = "跳转到日期";
 "Calendar" = "日历";
 "Calendar · %@" = "日历 · %@";
 "Cancel" = "取消";
@@ -327,3 +330,30 @@
 "tomorrow" = "明天";
 "week" = "周";
 "· %@" = "· %@";
+
+/* Local database */
+"Storage" = "存储";
+"Database folder" = "数据库文件夹";
+"Open Folder" = "打开文件夹";
+"Change Folder…" = "更改文件夹…";
+"Use Default Folder" = "恢复默认位置";
+"Choose an empty folder to copy your data, or a folder containing data.store to open an existing database. The previous database stays in its original folder." = "选择空文件夹可迁移当前数据。选择含有 data.store 的文件夹可打开已有数据库。原数据库会保留在原位置。";
+"Finish editing in the main window before changing folders." = "请先完成主窗口中的编辑，再更改文件夹。";
+"Open the database in this folder?" = "打开此文件夹中的数据库？";
+"The data in this folder will be shown instead. Your current data will stay in its original folder. The databases will not be merged." = "应用将切换到此文件夹中的数据。当前数据仍保留在原位置，两个数据库不会合并。";
+"Open Existing Database" = "打开已有数据库";
+"Copy your data to this folder?" = "将当前数据复制到此文件夹？";
+"Future changes will be saved here. The original database will be kept." = "之后的更改将保存到此文件夹，原数据库会保留。";
+"Copy and Switch" = "复制并切换";
+"Could not change the database folder" = "无法更改数据库文件夹";
+"Cannot find data.store. Reconnect the drive or choose the folder containing your database." = "找不到 data.store。请重新连接磁盘或选择数据库所在的文件夹。";
+"The selected file is not a valid PhD Project Manager database." = "所选文件不是有效的博士项目管理数据库。";
+"The destination already contains database files. Choose a different folder." = "目标文件夹已有数据库文件，请选择其他文件夹。";
+"Could not copy and verify the database. Check free space and folder permissions." = "数据库复制或校验失败。请检查可用磁盘空间和文件夹权限。";
+"Could not open the database" = "无法打开数据库";
+"The database is busy or not writable. Check folder permissions and try again." = "数据库正忙或不可写，请检查文件夹权限后重试。";
+"Retry" = "重试";
+"Locate Database…" = "定位数据库…";
+"Quit" = "退出";
+"Choose the folder containing data.store." = "请选择包含 data.store 的文件夹。";
+"Choose a folder for your project database." = "请选择项目数据库的存储文件夹。";

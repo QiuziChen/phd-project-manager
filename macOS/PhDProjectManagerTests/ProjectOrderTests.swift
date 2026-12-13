@@ -46,6 +46,25 @@ struct ProjectOrderTests {
         #expect(moved.allTasks.map(\.title) == ["Proofread"])
     }
 
+    @Test func deletingTheSelectedProjectUsesTheFirstRemainingVisibleProject() throws {
+        let store = try Persistence.makeInMemoryContainer()
+        let state = AppState()
+        let projects = ["Archived", "B", "A"].enumerated().map { index, title in
+            Project(title: title, colorHex: Palette.colors[index], sortIndex: index)
+        }
+        projects[0].isArchived = true
+        for project in projects { store.mainContext.insert(project) }
+        try store.mainContext.save()
+        let selected = SidebarItem.project(projects[2].persistentModelID)
+        state.selection = selected
+        state.selectAfterDeleting(projects[1], from: projects)
+        #expect(state.selection == selected)
+        state.selectAfterDeleting(projects[2], from: projects)
+        #expect(state.selection == .project(projects[1].persistentModelID))
+        state.selectAfterDeleting(projects[1], from: Array(projects.prefix(2)))
+        #expect(state.selection == .today)
+    }
+
     @Test func movesCountVisibleRowsAndIgnoreInvalidDrops() throws {
         let store = try Persistence.makeInMemoryContainer()
         let context = store.mainContext

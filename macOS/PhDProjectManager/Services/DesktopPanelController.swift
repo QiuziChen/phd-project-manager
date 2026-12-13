@@ -553,7 +553,7 @@ final class DesktopPanelController {
                                     onSnap: { [weak self] in self?.snap(to: $0) })
         .environment(AppState.shared)
         .appLanguage()
-        .modelContainer(Persistence.container)
+        .modifier(ActiveDatabase())
         let hosting = FirstMouseHostingView(rootView: root)
         hosting.sizingOptions = []
         hosting.frame = container.bounds

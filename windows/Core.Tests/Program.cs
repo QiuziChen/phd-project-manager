@@ -12,7 +12,9 @@ internal static class Program
 
     private static void Main()
     {
+        StorageTests.Run();
         ProjectOrderTests.Run();
+        CheckReviewRules();
         CheckCalendarLayout();
         MonthTests.Run();
         var path = Path.Combine(Path.GetTempPath(), "phd-pm-tests-" + Guid.NewGuid().ToString("N"), "data.db");
@@ -84,6 +86,33 @@ internal static class Program
             var testDirectory = Path.GetDirectoryName(path)!;
             if (Directory.Exists(testDirectory)) Directory.Delete(testDirectory, recursive: true);
         }
+    }
+
+    private static void CheckReviewRules()
+    {
+        using var store = new PlannerStore(":memory:", new FixedClock());
+        var project = store.SaveProject(null, "Research", "");
+        var milestone = store.SaveMilestone(null, project, "Submission");
+        var task = store.SaveTask(null, milestone, "Paper", 60, null, "");
+        foreach (var start in new[] { Now.AddHours(1), Now })
+        {
+            var id = store.SaveEvent(null, task, "", start, start.AddHours(1));
+            Reject(() => store.RecordWork(id, Now.AddMinutes(-10), Now, "", true), "logging an unstarted event");
+            Reject(() => store.Skip(id), "skipping an unstarted event");
+            var snapshot = store.Read();
+            var entry = snapshot.Events.Single(e => e.Id == id);
+            Assert(!entry.CanReviewAt(Now) && entry.Status == EventStatus.Planned && entry.ActualStart == null &&
+                snapshot.Tasks.Single().CompletedAt == null, "rejecting an early review preserves the event and task");
+        }
+
+        var running = store.SaveEvent(null, task, "", Now.AddMinutes(-15), Now.AddHours(1));
+        var stopped = store.SaveEvent(null, null, "Meeting", Now.AddMinutes(-20), Now.AddMinutes(30));
+        Assert(store.Read().Events.Single(e => e.Id == running).CanReviewAt(Now), "a running event is reviewable");
+        store.RecordWork(running, Now.AddMinutes(-15), Now, "", false);
+        store.Skip(stopped);
+        var reviewed = store.Read().Events.Where(e => e.Id == running || e.Id == stopped).ToArray();
+        Assert(reviewed.All(e => !e.CanReviewAt(Now)) && reviewed.Single(e => e.Id == running).ActualEnd == Now &&
+            reviewed.Single(e => e.Id == stopped).Status == EventStatus.Skipped, "reviewing before the planned end");
     }
 
     private static void CheckCalendarLayout()

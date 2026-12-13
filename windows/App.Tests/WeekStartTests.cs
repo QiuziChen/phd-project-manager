@@ -19,15 +19,31 @@ public partial class MainWindow
         if (firstDayOfWeek != DayOfWeek.Sunday || store.GetSetting("firstDayOfWeek") != "Sunday")
             throw new Exception("Selecting Sunday did not update and save the week start.");
 
+        ComboBox Setting(string id) => Find<ComboBox>(box => AutomationProperties.GetAutomationId(box) == id);
+        var startHour = Setting("CalendarStartHour");
+        var endHour = Setting("CalendarEndHour");
+        var zoom = Setting("CalendarZoom");
+        if (!Equals(startHour.SelectedItem,"10:00") || !Equals(endHour.SelectedItem,"20:00") ||
+            !Equals(zoom.SelectedItem,"100%")) throw new Exception("Unexpected calendar display defaults.");
+        startHour.SelectedItem = "23:00";
+        if (endHour.Items.Count != 1 || !Equals(endHour.SelectedItem,"24:00"))
+            throw new Exception("The end of the visible range should be later than the start.");
+        startHour.SelectedItem = "07:00";
+        endHour.SelectedItem = "19:00";
+        zoom.SelectedItem = "130%";
+
         var sunday = new DateTime(2026,12,27);
         // Events ending at the start or starting at the end are outside this cross-year week.
         long Add(int hour) => store.SaveEvent(null,null,"Week boundary",At(sunday.AddHours(hour)),At(sunday.AddHours(hour+1)));
         long[] ids = [Add(-1),Add(0),Add(167),Add(168)];
-        var reopened = new MainWindow(store);
+        var reopened = new MainWindow(storage);
         try
         {
             if (reopened.firstDayOfWeek != DayOfWeek.Sunday)
                 throw new Exception("The week preference was lost on reopening.");
+            if (reopened.calendarStartHour != 7 || reopened.calendarEndHour != 19 || reopened.calendarZoom != 130 ||
+                reopened.SuggestedStart(DateTime.Today.AddDays(1)).LocalDateTime.Hour != 7)
+                throw new Exception("Calendar display preferences or the suggested event time were lost.");
             reopened.SetCalendarDate(new DateTime(2027,1,1));
             reopened.Navigate(Section.Calendar);
             Button ButtonNamed(string label) => reopened.Find<Button>(b =>

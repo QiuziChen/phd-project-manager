@@ -84,7 +84,7 @@ public partial class MainWindow
         };
         AutomationProperties.SetAutomationId(cell,"Date" + date.ToString("yyyyMMdd"));
         void ShowDay(MonthEntry? selected = null) => ShowMonthDay(popup,cell,date,entries,selected);
-        void Add() => EditEvent(suggestedStart:At(date.AddHours(9)));
+        void Add() => EditEvent(suggestedStart:SuggestedStart(date));
         cell.MouseLeftButtonDown += (_,e) =>
         {
             if (e.ClickCount != 2) return;
@@ -214,7 +214,7 @@ public partial class MainWindow
         var add = Btn(T("+  New event","＋  新建事件"),() =>
         {
             popup.IsOpen = false;
-            EditEvent(suggestedStart:At(date.AddHours(9)));
+            EditEvent(suggestedStart:SuggestedStart(date));
         },true);
         add.Margin = new Thickness(0,10,0,0);
         DockPanel.SetDock(add,Dock.Bottom);

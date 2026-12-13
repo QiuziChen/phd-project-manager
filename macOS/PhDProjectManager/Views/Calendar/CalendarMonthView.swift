@@ -3,7 +3,7 @@ import SwiftData
 
 /// Full local weeks intersecting the month. Days and events use half-open intervals.
 struct CalendarMonth {
-    private let calendar: Calendar
+    let calendar: Calendar
     let month: DateInterval
     let days: [Date]
     let end: Date
@@ -42,9 +42,9 @@ struct CalendarMonthView: View {
     @Environment(AppState.self) private var appState
     @Query private var blocks: [TimeBlock]
 
-    init(anchor: Date, onNew: @escaping (Date, TaskItem?) -> Void,
+    init(anchor: Date, calendar: Calendar, onNew: @escaping (Date, TaskItem?) -> Void,
          onEdit: @escaping (TimeBlock) -> Void, onUnschedule: @escaping (TimeBlock) -> Void) {
-        grid = CalendarMonth(containing: anchor)
+        grid = CalendarMonth(containing: anchor, calendar: calendar)
         self.onNew = onNew
         self.onEdit = onEdit
         self.onUnschedule = onUnschedule
@@ -61,7 +61,7 @@ struct CalendarMonthView: View {
                 ForEach(0..<7, id: \.self) { i in
                     Text(Fmt.weekday(grid.days[i]))
                         .font(.appSubheadline.weight(.semibold))
-                        .foregroundStyle(i >= 5 ? .secondary : .primary)
+                        .foregroundStyle(grid.calendar.isDateInWeekend(grid.days[i]) ? .secondary : .primary)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -79,7 +79,7 @@ struct CalendarMonthView: View {
                                 MonthCell(day: day, events: events[index], metrics: metrics,
                                           today: Calendar.app.isDate(day, inSameDayAs: appState.now),
                                           outside: day < grid.month.start || day >= grid.month.end,
-                                          weekend: column >= 5, onNew: onNew, onEdit: onEdit,
+                                          weekend: grid.calendar.isDateInWeekend(day), onNew: onNew, onEdit: onEdit,
                                           onUnschedule: onUnschedule)
                                     .frame(width: width, height: height)
                                     .id(day)

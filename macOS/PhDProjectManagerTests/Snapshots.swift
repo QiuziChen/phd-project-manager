@@ -210,7 +210,7 @@ struct Snapshots {
     func renderSettings() async throws {
         let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SNAPSHOT_DIR"]!)
         let root = SettingsView().environment(AppState.shared).modelContainer(Persistence.container)
-        let bounds = NSRect(x: 0, y: 0, width: 560, height: 460)
+        let bounds = NSRect(x: 0, y: 0, width: 680, height: 540)
         let window = NSWindow(contentRect: bounds, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         let host = NSHostingView(rootView: root)
         host.frame = bounds
@@ -224,6 +224,21 @@ struct Snapshots {
         let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: rep)
         try #require(rep.representation(using: .png, properties: [:])).write(to: dir.appendingPathComponent("settings-dark.png"))
+
+        for language in AppLanguage.allCases {
+            let content = StorageSettingsView()
+                .environment(\.locale, language.locale)
+                .font(.appBody)
+            let panel = NSHostingView(rootView: content)
+            panel.frame = bounds
+            window.contentView = panel
+            try await Task.sleep(for: .milliseconds(150))
+            panel.layoutSubtreeIfNeeded()
+            let image = try #require(panel.bitmapImageRepForCachingDisplay(in: panel.bounds))
+            panel.cacheDisplay(in: panel.bounds, to: image)
+            try #require(image.representation(using: .png, properties: [:]))
+                .write(to: dir.appendingPathComponent("storage-\(language.rawValue).png"))
+        }
     }
 
     private func write(_ image: NSImage?, to url: URL) throws {
