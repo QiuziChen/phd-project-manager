@@ -11,6 +11,7 @@
 "%@ · Log your work or skip this event." = "%@ · 请记录工时或标记本次未做。";
 "%@, %@" = "%@，%@";
 "%g hr" = "%g 小时";
+"%lld events" = "%lld 项事件";
 "%lld" = "%lld";
 "%lld awaiting review" = "%lld 项待确认";
 "%lld blocks" = "%lld 个事件";
@@ -62,6 +63,10 @@
 "Blocks awaiting review: %lld. You can review them later in Today." = "有 %lld 个事件待确认，可稍后在“今天”处理。";
 "Bottom Left" = "左下角";
 "Bottom Right" = "右下角";
+"Calendar view" = "日历视图";
+"First day of the week" = "每周起始日";
+"Applies to calendars and date pickers. Weekly reviews still start on Monday." = "适用于日历和日期选择器。每周回顾仍从周一开始。";
+"Go to Date" = "跳转到日期";
 "Calendar" = "日历";
 "Calendar · %@" = "日历 · %@";
 "Cancel" = "取消";
@@ -70,6 +75,7 @@
 "Change the deadline" = "修改截止日期";
 "Check the actual times and event status before saving." = "保存前请检查实际起止时间和事件状态。";
 "Check the event title, task and dates before saving." = "保存前请检查事件标题、关联任务和起止时间。";
+"Click a task or drag it onto a date. Double-click empty space to create an event." = "点击任务或将任务拖到日期上。双击空白处新建事件。";
 "Close" = "关闭";
 "Collapsed" = "已折叠";
 "Color" = "颜色";
@@ -80,6 +86,7 @@
 "Completed late: %lld" = "逾期完成：%lld";
 "Completed: %lld" = "已完成任务：%lld";
 "Confirm a work session or complete a task to see it here. You can also select an earlier period." = "记录一次工作或完成任务后，即可在此查看。也可选择更早的时段。";
+"Could not save the project order." = "无法保存项目顺序。";
 "Could not update settings: %@" = "无法更新设置：%@";
 "Create" = "创建";
 "Create Event" = "创建事件";
@@ -109,6 +116,7 @@
 "Done" = "完成";
 "Drag a widget to move it" = "拖动小组件可调整位置";
 "Drag across an empty time slot to create an event, or drag a task onto the calendar." = "在空白时段拖动以创建事件，或将任务拖入日历。";
+"Drag to reorder projects" = "拖动可调整项目顺序";
 "Due %@ · %@" = "%@ 到期 · %@";
 "Due Within 7 Days" = "七天内到期";
 "Due next %@" = "下%@到期";
@@ -157,16 +165,22 @@
 "Milestone 1" = "里程碑 1";
 "Milestone name" = "里程碑名称";
 "Minutes" = "分钟";
+"Month" = "月";
 "Monthly Review" = "月度回顾";
+"Move Project Down" = "下移项目";
+"Move Project Up" = "上移项目";
 "New Event" = "新建事件";
 "New Project" = "新建项目";
 "Next %@" = "下%@";
 "Next %@ (⌘→)" = "下%@ (⌘→)";
+"Next Month (⌘→)" = "下个月 (⌘→)";
+"Next Month" = "下个月";
 "Next Week" = "下一周";
 "Next Week (⌘→)" = "下一周 (⌘→)";
 "Next period" = "下一期";
 "No actual time recorded for completed tasks this period." = "本期已完成任务没有实际工时记录。";
 "No confirmed time yet." = "还没有已确认的工时。";
+"No events on this day." = "当天暂无事件。";
 "No open tasks" = "没有未完成的任务";
 "No overdue tasks" = "没有逾期任务";
 "No projects in progress" = "没有进行中的项目";
@@ -206,6 +220,8 @@
 "Position" = "位置";
 "Previous %@" = "上%@";
 "Previous %@ (⌘←)" = "上%@ (⌘←)";
+"Previous Month (⌘←)" = "上个月 (⌘←)";
+"Previous Month" = "上个月";
 "Previous Week" = "上一周";
 "Previous Week (⌘←)" = "上一周 (⌘←)";
 "Previous period" = "上一期";
@@ -263,6 +279,7 @@
 "Tasks completed" = "已完成任务";
 "Text size" = "字号";
 "The calendar opens scrolled to this range; scroll or zoom (⌘− / ⌘=) to see more." = "日历打开时显示此时段。可滚动或缩放 (⌘− / ⌘=) 查看其他时段。";
+"This Month (⌘T)" = "本月 (⌘T)";
 "This Month" = "本月";
 "This Week" = "本周";
 "This Week (⌘T)" = "本周 (⌘T)";
@@ -313,3 +330,30 @@
 "tomorrow" = "明天";
 "week" = "周";
 "· %@" = "· %@";
+
+/* Local database */
+"Storage" = "存储";
+"Database folder" = "数据库文件夹";
+"Open Folder" = "打开文件夹";
+"Change Folder…" = "更改文件夹…";
+"Use Default Folder" = "恢复默认位置";
+"Choose an empty folder to copy your data, or a folder containing data.store to open an existing database. The previous database stays in its original folder." = "选择空文件夹可迁移当前数据。选择含有 data.store 的文件夹可打开已有数据库。原数据库会保留在原位置。";
+"Finish editing in the main window before changing folders." = "请先完成主窗口中的编辑，再更改文件夹。";
+"Open the database in this folder?" = "打开此文件夹中的数据库？";
+"The data in this folder will be shown instead. Your current data will stay in its original folder. The databases will not be merged." = "应用将切换到此文件夹中的数据。当前数据仍保留在原位置，两个数据库不会合并。";
+"Open Existing Database" = "打开已有数据库";
+"Copy your data to this folder?" = "将当前数据复制到此文件夹？";
+"Future changes will be saved here. The original database will be kept." = "之后的更改将保存到此文件夹，原数据库会保留。";
+"Copy and Switch" = "复制并切换";
+"Could not change the database folder" = "无法更改数据库文件夹";
+"Cannot find data.store. Reconnect the drive or choose the folder containing your database." = "找不到 data.store。请重新连接磁盘或选择数据库所在的文件夹。";
+"The selected file is not a valid PhD Project Manager database." = "所选文件不是有效的博士项目管理数据库。";
+"The destination already contains database files. Choose a different folder." = "目标文件夹已有数据库文件，请选择其他文件夹。";
+"Could not copy and verify the database. Check free space and folder permissions." = "数据库复制或校验失败。请检查可用磁盘空间和文件夹权限。";
+"Could not open the database" = "无法打开数据库";
+"The database is busy or not writable. Check folder permissions and try again." = "数据库正忙或不可写，请检查文件夹权限后重试。";
+"Retry" = "重试";
+"Locate Database…" = "定位数据库…";
+"Quit" = "退出";
+"Choose the folder containing data.store." = "请选择包含 data.store 的文件夹。";
+"Choose a folder for your project database." = "请选择项目数据库的存储文件夹。";

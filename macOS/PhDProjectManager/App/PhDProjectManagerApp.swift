@@ -63,7 +63,6 @@ struct PhDProjectManagerApp: App {
                 .environment(appState)
                 .appLanguage()
         }
-        .modelContainer(Persistence.container)
     }
 }
 
@@ -72,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Configure notification responses before a notification-triggered launch completes.
         guard !Persistence.isRunningTests else { return }
+        _ = PlannerStorage.shared
         NotificationService.shared.configure()
     }
 
@@ -111,6 +111,7 @@ enum Keys {
     static let smallWidgetSize = "desktopWidgetUnitSide"
     static let appAppearance = "appAppearance"
     static let textSize = "textSize"
+    static let firstDayOfWeek = "firstDayOfWeek"
     static let calendarZoom = "calendarZoom"
     static let calendarStartHour = "calendarStartHour"
     static let calendarEndHour = "calendarEndHour"

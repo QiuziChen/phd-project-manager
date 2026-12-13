@@ -13,8 +13,7 @@ struct RootView: View {
     @State private var projectName = ""
     @State private var abbreviation = ""
     @State private var projectPendingDeletion: Project?
-
-    private var visibleProjects: [Project] { projects.filter { !$0.isArchived } }
+    @State private var projectMoveFailed = false
 
     private var awaitingCount: Int {
         plannedBlocks.filter { $0.isAwaiting(at: appState.now) }.count
@@ -22,6 +21,7 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var appState = appState
+        let visibleProjects = projects.filter { !$0.isArchived }
 
         NavigationSplitView {
             List(selection: $appState.selection) {
@@ -38,16 +38,30 @@ struct RootView: View {
                 }
 
                 Section {
-                    ForEach(visibleProjects) { project in
+                    ForEach(visibleProjects.enumerated(), id: \.element.persistentModelID) { index, project in
                         ProjectSidebarRow(project: project)
+                            .contentShape(Rectangle())
+                            .draggable(SidebarProjectDrag(id: project.uid))
+                            .help("Drag to reorder projects")
                             .sidebarSelection(.project(project.persistentModelID), selected: appState.selection)
                             .contextMenu {
+                                Button("Move Project Up", systemImage: "arrow.up") {
+                                    moveProject(project.uid, to: index - 1)
+                                }
+                                .disabled(index == 0)
+                                Button("Move Project Down", systemImage: "arrow.down") {
+                                    moveProject(project.uid, to: index + 2)
+                                }
+                                .disabled(index == visibleProjects.count - 1)
+                                Divider()
                                 Button("Delete Project…", role: .destructive) {
                                     projectPendingDeletion = project
                                 }
                             }
                     }
-                    .onMove(perform: moveProjects)
+                    .dropDestination(for: SidebarProjectDrag.self) { items, index in
+                        if let item = items.first { moveProject(item.id, to: index) }
+                    }
                 } header: {
                     Text("Projects").font(.appSidebarHeader)
                 }
@@ -109,8 +123,13 @@ struct RootView: View {
         } message: {
             Text("This permanently deletes the project and all of its milestones, tasks, and time blocks.")
         }
+        .alert("Could not save the project order.", isPresented: $projectMoveFailed) {
+            Button("Close", role: .cancel) {}
+        }
 
         .font(.appBody)
+        .environment(\.calendar, appState.calendar.displayCalendar)
+        .onChange(of: appState.windowTitle) { appState.updateWindowTitle() }
         .id(textSize)   // fonts are read when views are built: rebuild when the setting changes
         .environment(\.appearsActive, true)
         .materialActiveAppearance(.active)
@@ -163,25 +182,41 @@ struct RootView: View {
         appState.selection = .project(project.persistentModelID)
     }
 
-    private func moveProjects(from source: IndexSet, to destination: Int) {
-        var list = visibleProjects
-        list.move(fromOffsets: source, toOffset: destination)
-        for (i, p) in list.enumerated() { p.sortIndex = i }
-        try? context.save()
+    private func moveProject(_ id: UUID, to insertionIndex: Int) {
+        do {
+            try ProjectOrder.move(id, to: insertionIndex, in: projects, context: context)
+        } catch {
+            projectMoveFailed = true
+        }
     }
 
     private func deleteProject(_ project: Project) {
-        if appState.selection == .project(project.persistentModelID) {
-            appState.selection = .today
-        }
+        appState.selectAfterDeleting(project, from: projects)
         for task in project.allTasks { NotificationService.shared.clearDelivered(for: task) }
         context.delete(project)
         Scheduler.commit(context)
     }
 }
 
+extension AppState {
+    func selectAfterDeleting(_ project: Project, from projects: [Project]) {
+        guard selection == .project(project.persistentModelID) else { return }
+        let next = projects.first { !$0.isArchived && $0.uid != project.uid }
+        selection = next.map { .project($0.persistentModelID) } ?? .today
+    }
+}
+
+private struct SidebarProjectDrag: Codable, Transferable {
+    let id: UUID
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .json).visibility(.ownProcess)
+    }
+}
+
 private struct ProjectSidebarRow: View {
     let project: Project
+    @State private var hovering = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -192,7 +227,14 @@ private struct ProjectSidebarRow: View {
                 .font(.appSidebarTitle)
                 .lineLimit(1)
             Spacer(minLength: 0)
+            if hovering {
+                Image(systemName: "line.3.horizontal")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
         }
+        .onHover { hovering = $0 }
     }
 }
 

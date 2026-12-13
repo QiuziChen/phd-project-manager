@@ -89,7 +89,7 @@ public partial class MainWindow
 
     private Func<DateTimeOffset?> DateAndTime(FormDialog form, string label, DateTimeOffset? value, bool optional = false)
     {
-        var calendar = new DatePicker { SelectedDate = value?.LocalDateTime.Date, Width = 170 };
+        var calendar = new DatePicker { SelectedDate = value?.LocalDateTime.Date, FirstDayOfWeek = firstDayOfWeek, Width = 170 };
         var clock = new TextBox { Text = value?.LocalDateTime.ToString("HH:mm") ?? "17:00", Width = 70, Margin = new Thickness(8,0,0,0) };
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(calendar);
@@ -143,11 +143,21 @@ public partial class MainWindow
         })) Refresh();
     }
 
+    private TaskChoice[] EventTaskChoices()
+    {
+        // Join in sidebar order, preserving the order of milestones and tasks within each project.
+        var choices = from project in data.Projects
+                      join milestone in data.Milestones on project.Id equals milestone.ProjectId
+                      join task in data.Tasks on milestone.Id equals task.MilestoneId
+                      where task.CompletedAt == null
+                      select new TaskChoice(task.Id, TaskPath(project,milestone,task));
+        return choices.Prepend(new TaskChoice(null,T("No task (standalone event)","不关联任务（独立事件）"))).ToArray();
+    }
+
     private void EditEvent(PlannerEvent? entry = null, long? taskId = null, DateTimeOffset? suggestedStart = null)
     {
         var form = new FormDialog(this,entry == null ? T("New event","新建事件") : T("Edit event","编辑事件"));
-        var choices = data.Tasks.Where(t => t.CompletedAt == null).Select(t => new TaskChoice(t.Id,TaskPath(t)))
-            .OrderBy(t => t.Label).Prepend(new TaskChoice(null,T("No task (standalone event)","不关联任务（独立事件）"))).ToArray();
+        var choices = EventTaskChoices();
         var task = new ComboBox { ItemsSource = choices, SelectedItem = choices.FirstOrDefault(t => t.Id == (entry?.TaskId ?? taskId)) ?? choices[0] };
         form.Field(T("Task","任务"),task);
         var title = Input(form,T("Standalone event title","独立事件名称"),entry?.TaskId == null ? entry?.Title ?? "" : "");
@@ -155,9 +165,7 @@ public partial class MainWindow
         task.SelectionChanged += (_,_) => UpdateTitle();
         UpdateTitle();
         var day = section == Section.Calendar ? calendarDate.Date : DateTime.Today;
-        var now = DateTime.Now;
-        var defaultStart = day == now.Date ? now.Date.AddHours(now.Hour).AddMinutes(now.Minute) : day.AddHours(9);
-        var begin = entry?.Start ?? suggestedStart ?? At(defaultStart);
+        var begin = entry?.Start ?? suggestedStart ?? SuggestedStart(day);
         var start = DateAndTime(form,T("Scheduled start","计划开始时间"),begin);
         var end = DateAndTime(form,T("Scheduled end","计划结束时间"),entry?.End ?? begin.AddHours(1));
         if (form.Save(() =>
@@ -167,18 +175,18 @@ public partial class MainWindow
             if (to <= from) throw new ArgumentException(T("End must be after start.","结束时间必须晚于开始时间。"));
             var id = ((TaskChoice)task.SelectedItem).Id;
             store.SaveEvent(entry?.Id,id,id == null ? Required(title) : "",from,to);
-            calendarDate = from.LocalDateTime.Date;
+            SetCalendarDate(from.LocalDateTime);
         })) Refresh();
     }
 
     private void RecordEvent(PlannerEvent entry)
     {
+        var limit = DateTimeOffset.Now;
+        if (!entry.CanReviewAt(limit)) return;
         var form = new FormDialog(this,T("Record work","记录投入"));
         form.Extra(Sub(entry.Title));
-        var limit = DateTimeOffset.Now;
         var plannedEnd = entry.End > limit ? limit : entry.End;
-        var plannedStart = entry.Start >= plannedEnd ? plannedEnd.AddMinutes(-30) : entry.Start;
-        var start = DateAndTime(form,T("Actual start","实际开始时间"),plannedStart);
+        var start = DateAndTime(form,T("Actual start","实际开始时间"),entry.Start);
         var end = DateAndTime(form,T("Actual end","实际结束时间"),plannedEnd);
         var note = Input(form,T("Progress note","进展备注"),"",true);
         var complete = new CheckBox { Content = T("Also complete this task","同时将此任务标为完成"), Margin = new Thickness(0,9,0,0) };
@@ -197,6 +205,9 @@ public partial class MainWindow
     {
         var milestone = data.Milestones.First(m => m.Id == task.MilestoneId);
         var project = data.Projects.First(p => p.Id == milestone.ProjectId);
-        return $"{project.Title} › {milestone.Title} › {task.Title}";
+        return TaskPath(project,milestone,task);
     }
+
+    private static string TaskPath(Project project, Milestone milestone, PlannerTask task) =>
+        $"{project.Title} › {milestone.Title} › {task.Title}";
 }

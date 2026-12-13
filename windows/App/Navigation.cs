@@ -3,6 +3,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace PhDProjectManager.Windows;
@@ -86,6 +87,98 @@ public partial class MainWindow
         return button;
     }
 
+    private long? draggedProject;
+    private const string ProjectDragFormat = "PhDProjectManager.Project";
+
+    private void MoveProject(long source, long target, bool after)
+    {
+        store.MoveProject(source, target, after);
+        Refresh();
+        FocusProjectRow(source);
+    }
+
+    // Refresh replaces the buttons. Restore focus only after a sidebar action.
+    private void FocusProjectRow(long id)
+    {
+        var button = Navigation.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<Button>())
+            .FirstOrDefault(b => AutomationProperties.GetAutomationId(b) == "NavProject" + id);
+        if (button == null) return;
+        button.BringIntoView();
+        if (!button.Focus()) FocusManager.SetFocusedElement(this,button);
+    }
+
+    private Grid ProjectRow(Button button, long id, int index)
+    {
+        var row = new Grid { AllowDrop = true, Background = Brushes.Transparent };
+        var marker = new Border { Height = 2, Background = (Brush)FindResource("Accent"),
+            IsHitTestVisible = false, Visibility = Visibility.Hidden };
+        var grip = Symbol("\uE700", 12);
+        grip.HorizontalAlignment = HorizontalAlignment.Right;
+        grip.Foreground = (Brush)FindResource("Muted");
+        grip.Margin = new Thickness(0,0,10,0);
+        grip.IsHitTestVisible = false;
+        grip.Visibility = Visibility.Hidden;
+        row.Children.Add(button);
+        row.Children.Add(grip);
+        row.Children.Add(marker);
+        button.Padding = new Thickness(0,0,22,0);
+        button.ToolTip += "\n" + T("Drag to reorder or use Alt+↑ / Alt+↓", "拖动排序或使用 Alt+↑ / Alt+↓");
+        button.MouseEnter += (_,_) => grip.Visibility = Visibility.Visible;
+        button.MouseLeave += (_,_) => grip.Visibility = Visibility.Hidden;
+        button.PreviewKeyDown += (_,e) =>
+        {
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (Keyboard.Modifiers != ModifierKeys.Alt || key is not (Key.Up or Key.Down)) return;
+            e.Handled = true;
+            int next = index + (key == Key.Up ? -1 : 1);
+            if (next >= 0 && next < data.Projects.Count)
+                Run(() => MoveProject(id, data.Projects[next].Id, key == Key.Down));
+        };
+
+        // Allow the normal button click unless the pointer crosses the system drag threshold.
+        Point start = default;
+        button.PreviewMouseLeftButtonDown += (_,e) => start = e.GetPosition(button);
+        button.PreviewMouseMove += (_,e) =>
+        {
+            if (!button.IsMouseCaptured || e.LeftButton != MouseButtonState.Pressed) return;
+            var delta = e.GetPosition(button) - start;
+            if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            e.Handled = true;
+            button.ReleaseMouseCapture();
+            draggedProject = id;
+            try
+            {
+                Run(() => DragDrop.DoDragDrop(button, new DataObject(ProjectDragFormat, id.ToString()), DragDropEffects.Move));
+            }
+            finally { draggedProject = null; }
+        };
+        bool CanMove(DragEventArgs e) => draggedProject.HasValue && draggedProject != id &&
+            e.Data.GetDataPresent(ProjectDragFormat, false);
+        bool After(DragEventArgs e) => e.GetPosition(row).Y >= row.ActualHeight / 2;
+        row.DragOver += (_,e) =>
+        {
+            e.Handled = true;
+            e.Effects = CanMove(e) ? DragDropEffects.Move : DragDropEffects.None;
+            marker.Visibility = e.Effects == DragDropEffects.Move ? Visibility.Visible : Visibility.Hidden;
+            marker.VerticalAlignment = After(e) ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+            if (draggedProject == null) return;
+            double y = e.GetPosition(NavigationScroll).Y;
+            if (y < 18) NavigationScroll.LineUp();
+            else if (y > NavigationScroll.ActualHeight - 18) NavigationScroll.LineDown();
+        };
+        row.DragLeave += (_,_) => marker.Visibility = Visibility.Hidden;
+        row.Drop += (_,e) =>
+        {
+            marker.Visibility = Visibility.Hidden;
+            e.Handled = true;
+            e.Effects = CanMove(e) ? DragDropEffects.Move : DragDropEffects.None;
+            if (e.Effects == DragDropEffects.Move && draggedProject is long source)
+                Run(() => MoveProject(source, id, After(e)));
+        };
+        return row;
+    }
+
     private void RefreshNavigation()
     {
         Navigation.Children.Clear();
@@ -104,15 +197,18 @@ public partial class MainWindow
             Margin = new Thickness(13,0,0,6) });
 
         var current = section == Section.Projects ? SelectedProjectId() : null;
-        foreach (var project in data.Projects)
+        for (var index = 0; index < data.Projects.Count; index++)
         {
+            var project = data.Projects[index];
             var dot = new Border { Background = ProjectBrush(project.Id), Width = 10, Height = 10,
                 CornerRadius = new CornerRadius(5) };
-            Navigation.Children.Add(NavItem(project.Title,"NavProject" + project.Id,dot,() =>
+            var button = NavItem(project.Title,"NavProject" + project.Id,dot,() =>
             {
                 selectedNode = new Node("project",project.Id);
                 Navigate(Section.Projects);
-            },project.Id == current));
+                FocusProjectRow(project.Id);
+            },project.Id == current);
+            Navigation.Children.Add(ProjectRow(button, project.Id, index));
         }
         if (data.Projects.Count == 0)
             Navigation.Children.Add(new TextBlock { Text = T("No projects yet","暂无项目"), FontSize = 13,

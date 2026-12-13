@@ -8,7 +8,10 @@ public sealed record PlannerTask(long Id, long MilestoneId, string Title, int Es
 public enum EventStatus { Planned, Completed, Skipped, Cancelled }
 
 public sealed record PlannerEvent(long Id, long? TaskId, string Title, DateTimeOffset Start,
-    DateTimeOffset End, EventStatus Status, DateTimeOffset? ActualStart, DateTimeOffset? ActualEnd, string Note);
+    DateTimeOffset End, EventStatus Status, DateTimeOffset? ActualStart, DateTimeOffset? ActualEnd, string Note)
+{
+    public bool CanReviewAt(DateTimeOffset now) => Status == EventStatus.Planned && Start < now;
+}
 
 public sealed record PeriodStats(TimeSpan Planned, TimeSpan Actual, TimeSpan Standalone,
     int Sessions, int Completed, int OnTime, int Rated);

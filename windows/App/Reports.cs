@@ -80,7 +80,9 @@ public partial class MainWindow
     private FrameworkElement StatisticsPage()
     {
         var month = monthStatistics;
-        var start = month ? new DateTime(statisticsDate.Year,statisticsDate.Month,1) : Monday(statisticsDate);
+        // Weekly notes are keyed by Monday, independent of the calendar display preference.
+        var start = month ? new DateTime(statisticsDate.Year,statisticsDate.Month,1)
+            : CalendarLayout.StartOfWeek(statisticsDate,DayOfWeek.Monday);
         var end = month ? start.AddMonths(1) : start.AddDays(7);
         var key = month ? "month" : "week";
         var total = data.Stats(At(start),At(end));

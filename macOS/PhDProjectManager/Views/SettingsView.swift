@@ -4,6 +4,7 @@ import UserNotifications
 import ServiceManagement
 
 struct SettingsView: View {
+    @Environment(AppState.self) private var appState
     @Bindable private var preferences = LanguagePreferences.shared
     @AppStorage(Keys.reportHour) private var hour = 18
     @AppStorage(Keys.reportMinute) private var minute = 0
@@ -40,6 +41,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        @Bindable var appState = appState
         TabView {
             Tab("General", systemImage: "gearshape") {
                 Form {
@@ -64,9 +66,19 @@ struct SettingsView: View {
                     }
 
                     Section("Calendar") {
-                        Picker("Opens at", selection: $calendarStart) {
-                            ForEach(0..<23, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
+                        Picker("First day of the week", selection: $appState.calendar.firstWeekday) {
+                            let names = appState.calendar.displayCalendar.weekdaySymbols
+                            ForEach([2, 3, 4, 5, 6, 7, 1], id: \.self) { day in
+                                Text(verbatim: names[day - 1]).tag(day)
+                            }
                         }
+                        Text("Applies to calendars and date pickers. Weekly reviews still start on Monday.")
+                            .font(.appCallout)
+                            .foregroundStyle(.secondary)
+                        Picker("Opens at", selection: $calendarStart) {
+                            ForEach(0..<24, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
+                        }
+                        .onChange(of: calendarStart) { calendarEnd = max(calendarEnd, calendarStart + 1) }
                         Picker("Shows until", selection: $calendarEnd) {
                             ForEach((calendarStart + 1)...24, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
                         }
@@ -115,6 +127,9 @@ struct SettingsView: View {
 
                 }
                 .formStyle(.grouped)
+            }
+            Tab("Storage", systemImage: "externaldrive") {
+                StorageSettingsView()
             }
             Tab("Desktop Widgets", systemImage: "rectangle.3.group") {
                 Form {
@@ -171,8 +186,8 @@ struct SettingsView: View {
         }
         .font(.appBody)
         .id(textSize)
-        .frame(width: 560)
-        .frame(minHeight: 460)
+        .frame(width: 680)
+        .frame(minHeight: 540)
         .task {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             authorization = settings.authorizationStatus

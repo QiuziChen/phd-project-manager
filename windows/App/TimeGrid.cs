@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -10,7 +11,7 @@ namespace PhDProjectManager.Windows;
 
 public partial class MainWindow
 {
-    private const double HourHeight = 56;
+    private double hourHeight = 56;
     private const double TimeGutter = 53;
     private double? calendarOffset;
     private FrameworkElement? timeIndicator;
@@ -18,7 +19,7 @@ public partial class MainWindow
     private void UpdateTimeIndicator()
     {
         if (timeIndicator != null)
-            timeIndicator.Margin = new Thickness(0, DateTime.Now.TimeOfDay.TotalHours * HourHeight - 3, 0, 0);
+            timeIndicator.Margin = new Thickness(0, DateTime.Now.TimeOfDay.TotalHours * hourHeight - 3, 0, 0);
     }
 
     private FrameworkElement TimeGrid(DateTime first, int days, PlannerEvent[] events)
@@ -27,7 +28,8 @@ public partial class MainWindow
         var milestones = data.Milestones.ToDictionary(m => m.Id,m => m.ProjectId);
         var projects = data.Tasks.ToDictionary(t => t.Id,t => milestones[t.MilestoneId]);
         var header = new Grid { Height = 52 };
-        var grid = new Grid { Height = 24 * HourHeight, ClipToBounds = true };
+        var grid = new Grid { Height = 24 * hourHeight, ClipToBounds = true };
+        var positions = new List<Action>();
         foreach (var row in new[] { header,grid })
         {
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(TimeGutter) });
@@ -47,7 +49,7 @@ public partial class MainWindow
             column.MouseLeftButtonDown += (_,e) =>
             {
                 if (e.ClickCount != 2) return;
-                var quarter = Math.Floor(e.GetPosition(column).Y * 4 / HourHeight);
+                var quarter = Math.Floor(e.GetPosition(column).Y * 4 / hourHeight);
                 Run(() =>
                 {
                     var local = DateTime.SpecifyKind(day.AddMinutes(quarter*15),DateTimeKind.Unspecified);
@@ -59,12 +61,18 @@ public partial class MainWindow
         }
         for (int h = 0; h < 24; h++)
         {
-            var top = h * HourHeight;
-            grid.Children.Add(new TextBlock { Text = $"{h:D2}:00", Foreground = (Brush)FindResource("Muted"),
-                FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0,Math.Max(0,top-9),8,0) });
+            int hour = h;
+            var number = new TextBlock { Text = $"{h:D2}:00", Foreground = (Brush)FindResource("Muted"),
+                FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
+            grid.Children.Add(number);
             var rule = new Border { Background = ColorBrush("#E7EAF0"), Height = 1, VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0,top,0,0), IsHitTestVisible = false };
+                IsHitTestVisible = false };
+            positions.Add(() =>
+            {
+                var top = hour * hourHeight;
+                number.Margin = new Thickness(0,Math.Max(0,top-9),8,0);
+                rule.Margin = new Thickness(0,top,0,0);
+            });
             Grid.SetColumn(rule,1);
             Grid.SetColumnSpan(rule,days);
             grid.Children.Add(rule);
@@ -81,6 +89,11 @@ public partial class MainWindow
             {
                 var id = slot.Event.TaskId is long task ? projects[task] : (long?)null;
                 var card = EventBlock(slot,ProjectBrush(id));
+                positions.Add(() =>
+                {
+                    card.Height = (slot.EndMinute-slot.StartMinute)*hourHeight/60 - 3;
+                    card.Margin = new Thickness(2,slot.StartMinute*hourHeight/60+1,1,0);
+                });
                 Grid.SetColumn(card,slot.Column);
                 layer.Children.Add(card);
             }
@@ -102,12 +115,20 @@ public partial class MainWindow
 
         var scroller = Scroll(grid);
         scroller.VerticalScrollBarVisibility = ScrollBarVisibility.Visible;
-        var earliest = slots.Select(s => s.StartMinute/60).DefaultIfEmpty(8).Min();
-        var initial = calendarOffset ?? Math.Max(0,(earliest > 16 ? earliest-2 : Math.Min(8,earliest)) * HourHeight - 12);
-        scroller.ScrollToVerticalOffset(initial);
+        // Preserve wall-clock position across refreshes and window size changes.
+        scroller.SizeChanged += (_, e) =>
+        {
+            if (!e.HeightChanged || e.NewSize.Height <= 0) return;
+            var fit = e.NewSize.Height / (calendarEndHour-calendarStartHour);
+            hourHeight = Math.Max(24,Math.Min(fit,56)*calendarZoom/100);
+            grid.Height = 24 * hourHeight;
+            foreach (var reposition in positions) reposition();
+            UpdateTimeIndicator();
+            scroller.ScrollToVerticalOffset((calendarOffset ?? calendarStartHour)*hourHeight);
+        };
         scroller.ScrollChanged += (_,e) =>
         {
-            if (e.VerticalChange != 0) calendarOffset = e.VerticalOffset;
+            if (e.VerticalChange != 0) calendarOffset = e.VerticalOffset / hourHeight;
             if (e.ViewportWidth > 0) header.Margin = new Thickness(0,0,Math.Max(0,scroller.ActualWidth - e.ViewportWidth),0);
         };
         var area = new DockPanel { MinWidth = days == 1 ? 180 : 540 };
@@ -132,57 +153,78 @@ public partial class MainWindow
             Child = new TextBlock { Text = day.Day.ToString(), FontSize = 17, FontWeight = FontWeights.SemiBold,
                 Foreground = today ? Brushes.White : (Brush)FindResource("Ink"),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
-        var button = FlatButton(Day(day),() => { calendarDate = day; weekCalendar = false; Refresh(); });
+        var button = FlatButton(Day(day),() => { SetCalendarDate(day); period = CalendarPeriod.Day; Refresh(); });
         button.ToolTip = Day(day);
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
         button.Content = row;
         return button;
     }
 
-    private Button EventBlock(CalendarSlot slot, SolidColorBrush color)
+    private string EventSummary(PlannerEvent entry)
     {
-        var entry = slot.Event;
-        var height = (slot.EndMinute-slot.StartMinute)*HourHeight/60 - 3;
         var summary = $"{entry.Title}\n{Stamp(entry.Start)} – {Stamp(entry.End)}\n{Status(entry)}";
         if (entry.ActualStart is { } actual && entry.ActualEnd is { } end)
             summary += "\n" + T("Actual time ","实际工时 ") + Hours(end - actual);
         if (entry.Note.Length > 0) summary += "\n" + entry.Note;
+        return summary;
+    }
+
+    private IEnumerable<(string Label, Action Run)> EventActions(PlannerEvent entry)
+    {
+        if (entry.Status != EventStatus.Planned) yield break;
+        if (CanEdit(entry)) yield return (T("Edit event","编辑事件"),() => EditEvent(entry));
+        if (entry.CanReviewAt(DateTimeOffset.Now))
+        {
+            yield return (T("Record work","记录投入"),() => RecordEvent(entry));
+            yield return (T("Skip","本次未做"),() => SkipEvent(entry));
+        }
+        if (CanEdit(entry)) yield return (T("Delete","删除"),() => DeleteEvent(entry));
+    }
+
+    private static TextBlock? EventMark(PlannerEvent entry)
+    {
+        bool recorded = entry.Status == EventStatus.Completed;
+        bool skipped = entry.Status == EventStatus.Skipped;
+        if (!recorded && !skipped && entry.End > DateTimeOffset.Now) return null;
+        var mark = Symbol(recorded ? "\uE73E" : skipped ? "\uE711" : "\uE823",12);
+        mark.Foreground = ColorBrush(recorded ? "#05704A" : skipped ? "#626262" : "#9E4800");
+        return mark;
+    }
+
+    private Button EventBlock(CalendarSlot slot, SolidColorBrush color)
+    {
+        var entry = slot.Event;
+        var summary = EventSummary(entry);
         var menu = new ContextMenu { Placement = PlacementMode.Bottom };
         var button = FlatButton(summary,() => menu.IsOpen = true);
         button.VerticalAlignment = VerticalAlignment.Top;
         button.VerticalContentAlignment = VerticalAlignment.Top;
-        button.Height = height;
-        button.Margin = new Thickness(2,slot.StartMinute*HourHeight/60+1,1,0);
         button.Background = new SolidColorBrush(Color.FromArgb(34,color.Color.R,color.Color.G,color.Color.B));
         button.BorderThickness = new Thickness(3,0,0,0);
         button.BorderBrush = color;
-        button.Padding = new Thickness(5,height > 45 ? 5 : 1,3,0);
         button.ClipToBounds = true;
         var text = new StackPanel();
         var title = new DockPanel();
-        if (entry.Status == EventStatus.Completed || entry.Status == EventStatus.Skipped ||
-            entry.Status == EventStatus.Planned && entry.End <= DateTimeOffset.Now)
+        if (EventMark(entry) is { } mark)
         {
-            bool recorded = entry.Status == EventStatus.Completed;
-            bool skipped = entry.Status == EventStatus.Skipped;
-            var mark = Symbol(recorded ? "\uE73E" : skipped ? "\uE711" : "\uE823",12);
-            mark.Foreground = ColorBrush(recorded ? "#05704A" : skipped ? "#626262" : "#9E4800");
             mark.Margin = new Thickness(0,2,4,0);
             mark.VerticalAlignment = VerticalAlignment.Top;
             title.Children.Add(mark);
         }
-        title.Children.Add(new TextBlock { Text = entry.Title, FontSize = 13, FontWeight = FontWeights.SemiBold,
-            TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.Wrap, MaxHeight = height >= 63 ? 36 : 19 });
+        var name = new TextBlock { Text = entry.Title, FontSize = 13, FontWeight = FontWeights.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.Wrap };
+        title.Children.Add(name);
         text.Children.Add(title);
-        if (height >= 40)
+        var time = new TextBlock { FontSize = 12, Margin = new Thickness(0,2,0,0),
+            Foreground = ColorBrush("#404C5D"), TextTrimming = TextTrimming.CharacterEllipsis };
+        text.Children.Add(time);
+        button.SizeChanged += (_,e) =>
         {
-            var when = slot.TimeLabel;
-            var time = new TextBlock { Text = when, FontSize = 12, Margin = new Thickness(0,2,0,0),
-                Foreground = ColorBrush("#404C5D"), TextTrimming = TextTrimming.CharacterEllipsis };
-            text.Children.Add(time);
-            button.SizeChanged += (_,e) =>
-                time.Text = e.NewSize.Width >= 86 ? when : slot.StartLabel;
-        }
+            button.Padding = new Thickness(5,e.NewSize.Height > 45 ? 5 : 1,3,0);
+            name.MaxHeight = e.NewSize.Height >= 63 ? 36 : 19;
+            time.Visibility = e.NewSize.Height >= 40 ? Visibility.Visible : Visibility.Collapsed;
+            time.Text = e.NewSize.Width >= 86 ? slot.TimeLabel : slot.StartLabel;
+        };
         button.Content = text;
         button.ToolTip = summary;
         menu.PlacementTarget = button;
@@ -192,16 +234,12 @@ public partial class MainWindow
         if (entry.Status == EventStatus.Planned)
         {
             menu.Items.Add(new Separator());
-            void Add(string label, Action action)
+            foreach (var (label,action) in EventActions(entry))
             {
                 var item = new MenuItem { Header = label };
                 item.Click += (_,_) => Run(action);
                 menu.Items.Add(item);
             }
-            if (CanEdit(entry)) Add(T("Edit event","编辑事件"),() => EditEvent(entry));
-            Add(T("Record work","记录投入"),() => RecordEvent(entry));
-            Add(T("Skip","本次未做"),() => SkipEvent(entry));
-            if (CanEdit(entry)) Add(T("Delete","删除"),() => DeleteEvent(entry));
         }
         return button;
     }

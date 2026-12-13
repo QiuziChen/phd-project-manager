@@ -61,7 +61,7 @@ struct DesktopPanelView: View {
 
     private var subtitle: String {
         switch kind {
-        case .week: return Fmt.weekRange(starting: Calendar.app.startOfWeek(for: appState.now))
+        case .week: return Fmt.weekRange(starting: appState.calendar.displayCalendar.startOfWeek(for: appState.now))
         case .today: return Fmt.day(appState.now)
         case .projects: return L10n.text("In progress")
         }
@@ -112,7 +112,7 @@ struct WeekWidgetContent: View {
     private var blocks: [TimeBlock]
 
     var body: some View {
-        let weekStart = Calendar.app.startOfWeek(for: appState.now)
+        let weekStart = appState.calendar.displayCalendar.startOfWeek(for: appState.now)
         WeekTimeline(weekStart: weekStart, editable: false,
                      visibleHours: Self.focusedHours(blocks: blocks, weekStart: weekStart))
     }

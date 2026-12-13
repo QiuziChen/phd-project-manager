@@ -8,17 +8,20 @@ public sealed class PlannerStore : IDisposable
     private readonly SqliteConnection db;
     private readonly TimeProvider clock;
 
-    public PlannerStore(string dbPath, TimeProvider? clock = null)
+    public PlannerStore(string dbPath, TimeProvider? clock = null) : this(dbPath, false, clock) { }
+
+    internal PlannerStore(string dbPath, bool requireExisting, TimeProvider? clock = null)
     {
         this.clock = clock ?? TimeProvider.System;
         if (dbPath != ":memory:")
         {
             dbPath = Path.GetFullPath(dbPath);
-            Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
+            if (!requireExisting) Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
         }
 
         db = new SqliteConnection(new SqliteConnectionStringBuilder {
-            DataSource = dbPath, ForeignKeys = true, Pooling = false
+            DataSource = dbPath, ForeignKeys = true, Pooling = false,
+            Mode = requireExisting ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate
         }.ToString());
         try
         {
@@ -26,10 +29,33 @@ public sealed class PlannerStore : IDisposable
             using var tx = db.BeginTransaction();
             using var version = Command(tx, "PRAGMA user_version");
             var current = (long)version.ExecuteScalar()!;
-            if (current == 0)
+            if (current == 0 && !requireExisting)
                 Execute(tx, Schema);
             else if (current != 1)
                 throw new InvalidDataException("The database was created by an unsupported application version.");
+            // Optional presentation metadata. Older v1 clients still read and write the same projects.
+            Execute(tx, """
+                CREATE TABLE IF NOT EXISTS project_order (
+                    project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+                    position INTEGER NOT NULL
+                )
+                """);
+            if (requireExisting)
+            {
+                // Validate before committing even the optional order table to a selected file.
+                using var integrity = Command(tx, "PRAGMA integrity_check");
+                using var references = Command(tx, "PRAGMA foreign_key_check");
+                if (integrity.ExecuteScalar() as string != "ok" || references.ExecuteScalar() != null)
+                    throw new InvalidDataException("The planner database failed its integrity check.");
+                // SQLite may fall back to a read-only handle. Require write access
+                // without changing any rows, and verify the two non-snapshot tables.
+                Execute(tx, """
+                    UPDATE settings SET value=value WHERE 0;
+                    SELECT key,value FROM settings LIMIT 0;
+                    SELECT period,start,text FROM reviews LIMIT 0;
+                    """);
+                Read(tx);
+            }
             tx.Commit();
         }
         catch
@@ -37,6 +63,20 @@ public sealed class PlannerStore : IDisposable
             db.Dispose();
             throw;
         }
+    }
+
+    internal void CopyTo(string reservedFile)
+    {
+        using var copy = new SqliteConnection(new SqliteConnectionStringBuilder {
+            DataSource = reservedFile, Mode = SqliteOpenMode.ReadWrite, Pooling = false
+        }.ToString());
+        copy.Open();
+        db.BackupDatabase(copy);
+        // Publish a self-contained file even if the source was in WAL mode.
+        using var journal = copy.CreateCommand();
+        journal.CommandText = "PRAGMA journal_mode = DELETE";
+        if (!string.Equals(journal.ExecuteScalar() as string, "delete", StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Could not finish copying the database.");
     }
 
     private const string Schema = """
@@ -74,10 +114,23 @@ public sealed class PlannerStore : IDisposable
         PRAGMA user_version = 1;
         """;
 
+    // Existing unsorted projects and new projects appear last in creation order.
+    private const string ProjectOrder = """
+        FROM projects LEFT JOIN project_order ON project_order.project_id = projects.id
+        ORDER BY position NULLS LAST, id
+        """;
+
     public Snapshot Read()
     {
         using var tx = db.BeginTransaction(deferred: true);
-        var projects = Query(tx, "SELECT id,title,abbreviation FROM projects ORDER BY id",
+        var result = Read(tx);
+        tx.Commit();
+        return result;
+    }
+
+    private Snapshot Read(SqliteTransaction tx)
+    {
+        var projects = Query(tx, $"SELECT id,title,abbreviation {ProjectOrder}",
             r => new Project(r.GetInt64(0), r.GetString(1), r.GetString(2)));
         var milestones = Query(tx, "SELECT id,project_id,title FROM milestones ORDER BY id",
             r => new Milestone(r.GetInt64(0), r.GetInt64(1), r.GetString(2)));
@@ -95,7 +148,6 @@ public sealed class PlannerStore : IDisposable
             r => new PlannerEvent(r.GetInt64(0), r.IsDBNull(1) ? null : r.GetInt64(1), r.GetString(2),
                 FromUtcTicks(r.GetInt64(3)), FromUtcTicks(r.GetInt64(4)), Enum.Parse<EventStatus>(r.GetString(5)),
                 ReadDate(r, 6), ReadDate(r, 7), r.GetString(8)));
-        tx.Commit();
         return new(projects, milestones, tasks, events);
     }
 
@@ -103,6 +155,32 @@ public sealed class PlannerStore : IDisposable
         SaveRow(id, "INSERT INTO projects(title,abbreviation) VALUES ($title,$abbr)",
             "UPDATE projects SET title=$title,abbreviation=$abbr WHERE id=$id",
             ("$title", Title(title)), ("$abbr", abbreviation.Trim()));
+
+    public void MoveProject(long id, long targetId, bool after)
+    {
+        if (id == targetId) return;
+        using var tx = db.BeginTransaction();
+        var ids = Query(tx, $"SELECT id {ProjectOrder}", r => r.GetInt64(0));
+        int source = ids.IndexOf(id);
+        int target = ids.IndexOf(targetId);
+        if (source < 0 || target < 0) throw new InvalidOperationException("The project no longer exists.");
+        int destination = target + (after ? 1 : 0) - (source < target ? 1 : 0);
+        if (source == destination) return;
+        ids.RemoveAt(source);
+        ids.Insert(destination, id);
+        // Write only positions. Project IDs also determine colors and parent relationships.
+        using var update = Command(tx, """
+            INSERT INTO project_order(project_id,position) VALUES($id,$pos)
+            ON CONFLICT(project_id) DO UPDATE SET position=excluded.position WHERE position<>excluded.position
+            """, ("$pos", 0), ("$id", id));
+        for (int i = 0; i < ids.Count; i++)
+        {
+            update.Parameters["$pos"].Value = i;
+            update.Parameters["$id"].Value = ids[i];
+            update.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
 
     public long SaveMilestone(long? id, long projectId, string title) =>
         SaveRow(id, "INSERT INTO milestones(project_id,title) VALUES ($parent,$title)",
@@ -185,9 +263,9 @@ public sealed class PlannerStore : IDisposable
         using var tx = db.BeginTransaction();
         RequireRow(Execute(tx, """
             UPDATE events SET actual_start=$start,actual_end=$end,note=$note,status='Completed'
-            WHERE id=$id AND status='Planned' AND ($complete=0 OR task_id IS NOT NULL)
+            WHERE id=$id AND status='Planned' AND start < $now AND ($complete=0 OR task_id IS NOT NULL)
             """, ("$id", eventId), ("$complete", completeTask), ("$start", start.UtcTicks),
-            ("$end", end.UtcTicks), ("$note", note.Trim())));
+            ("$end", end.UtcTicks), ("$note", note.Trim()), ("$now", now.UtcTicks)));
         if (completeTask)
         {
             using var cmd = Command(tx, "SELECT task_id FROM events WHERE id=$id", ("$id", eventId));
@@ -198,7 +276,8 @@ public sealed class PlannerStore : IDisposable
 
     public void Skip(long eventId)
     {
-        RequireRow(Execute(null, "UPDATE events SET status='Skipped' WHERE id=$id AND status='Planned'", ("$id", eventId)));
+        RequireRow(Execute(null, "UPDATE events SET status='Skipped' WHERE id=$id AND status='Planned' AND start < $now",
+            ("$id", eventId), ("$now", clock.GetUtcNow().UtcTicks)));
     }
 
     public string? GetSetting(string key)

@@ -80,6 +80,9 @@ struct ReviewNoteCard: View {
         .onAppear(perform: load)
         .onChange(of: text) { _, _ in scheduleSave() }
         .onDisappear(perform: saveNow)
+        .onReceive(NotificationCenter.default.publisher(for: .plannerWillChangeStore)) { _ in
+            saveNow()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             saveNow()
         }

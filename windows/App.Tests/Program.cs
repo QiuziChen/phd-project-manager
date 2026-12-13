@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,13 +16,29 @@ public partial class MainWindow
     {
         var app = new App();
         app.InitializeComponent();
-        using var db = new PlannerStore(":memory:");
+        var folder = Directory.CreateTempSubdirectory("phd-window-");
+        try
+        {
+            using var storage = new PlannerStorage(folder.FullName);
+            storage.Open();
+            CheckWindows(storage);
+        }
+        finally
+        {
+            app.Shutdown();
+            folder.Delete(recursive: true);
+        }
+    }
+
+    private static void CheckWindows(PlannerStorage storage)
+    {
+        var db = storage.Store;
         db.SetSetting("language","en");
         db.SetSetting("reminders","off");
         var day = DateTime.Today.AddDays(-1);
         long Add(int hour) => db.SaveEvent(null,null,"Same title",At(day.AddHours(hour)),At(day.AddHours(hour+1)));
         long first = Add(10), second = Add(12);
-        var window = new MainWindow(db);
+        var window = new MainWindow(storage);
         try
         {
             window.calendarDate = day;
@@ -50,12 +67,17 @@ public partial class MainWindow
             if (window.Find<DataGrid>().SelectedItem != null || window.Find<Button>(b => Equals(b.Content,"Skip")).IsEnabled)
                 throw new Exception("An unrelated pending event became actionable.");
             Console.WriteLine("Windows agenda refresh checks passed.");
+            window.CheckProjectOrder();
+            window.CheckMonthCalendar();
+            window.CheckMonthPopup();
+            window.CheckWeekStart();
+            window.CheckReviewActions();
+            CheckStorageSettings();
         }
         finally
         {
             window.closing = true;
             window.Close();
-            app.Shutdown();
         }
     }
 
@@ -65,14 +87,14 @@ public partial class MainWindow
             throw new Exception("Event selection did not survive a refresh.");
     }
 
-    private T Find<T>(Func<T,bool>? filter = null) where T : DependencyObject
+    private T Find<T>(Func<T,bool>? filter = null, DependencyObject? scope = null) where T : DependencyObject
     {
         var root = (Grid)Content;
         var size = new Size(1100,720);
         root.Measure(size);
         root.Arrange(new Rect(size));
         root.UpdateLayout();
-        return Descendants(root).OfType<T>().Single(item => filter == null || filter(item));
+        return Descendants(scope ?? root).OfType<T>().Single(item => filter == null || filter(item));
     }
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)

@@ -173,11 +173,13 @@ struct Snapshots {
         let window = try #require(NSApp.windows.first { $0.identifier?.rawValue == "main" && $0.isVisible })
         window.setContentSize(NSSize(width: 1180, height: 760))
         let project = try #require(try context.fetch(FetchDescriptor<Project>(sortBy: [SortDescriptor(\.sortIndex)])).first)
-        let pages: [(String, SidebarItem)] = [("today", .today), ("calendar", .calendar), ("timeline", .timeline),
+        let pages: [(String, SidebarItem)] = [("today", .today), ("calendar", .calendar),
+                                              ("month", .calendar), ("timeline", .timeline),
                                               ("stats", .stats), ("project", .project(project.persistentModelID))]
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             window.appearance = NSAppearance(named: appearance)
             for (page, selection) in pages {
+                state.calendar.isMonth = page == "month"
                 state.selection = selection
                 try await Task.sleep(nanoseconds: 700_000_000)
                 let view = try #require(window.contentView?.superview ?? window.contentView)
@@ -208,7 +210,7 @@ struct Snapshots {
     func renderSettings() async throws {
         let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SNAPSHOT_DIR"]!)
         let root = SettingsView().environment(AppState.shared).modelContainer(Persistence.container)
-        let bounds = NSRect(x: 0, y: 0, width: 560, height: 460)
+        let bounds = NSRect(x: 0, y: 0, width: 680, height: 540)
         let window = NSWindow(contentRect: bounds, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         let host = NSHostingView(rootView: root)
         host.frame = bounds
@@ -222,6 +224,21 @@ struct Snapshots {
         let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: rep)
         try #require(rep.representation(using: .png, properties: [:])).write(to: dir.appendingPathComponent("settings-dark.png"))
+
+        for language in AppLanguage.allCases {
+            let content = StorageSettingsView()
+                .environment(\.locale, language.locale)
+                .font(.appBody)
+            let panel = NSHostingView(rootView: content)
+            panel.frame = bounds
+            window.contentView = panel
+            try await Task.sleep(for: .milliseconds(150))
+            panel.layoutSubtreeIfNeeded()
+            let image = try #require(panel.bitmapImageRepForCachingDisplay(in: panel.bounds))
+            panel.cacheDisplay(in: panel.bounds, to: image)
+            try #require(image.representation(using: .png, properties: [:]))
+                .write(to: dir.appendingPathComponent("storage-\(language.rawValue).png"))
+        }
     }
 
     private func write(_ image: NSImage?, to url: URL) throws {

@@ -12,6 +12,13 @@ public sealed record CalendarSlot(PlannerEvent Event, int DayIndex, double Start
 
 public static class CalendarLayout
 {
+    public static DateTime StartOfWeek(DateTime day, DayOfWeek firstDayOfWeek = DayOfWeek.Monday)
+    {
+        if (!Enum.IsDefined(firstDayOfWeek)) throw new ArgumentOutOfRangeException(nameof(firstDayOfWeek));
+        int offset = ((int)day.DayOfWeek - (int)firstDayOfWeek + 7) % 7;
+        return day.Date.AddDays(-offset);
+    }
+
     public static IReadOnlyList<CalendarSlot> Arrange(IEnumerable<PlannerEvent> events, DateTime firstDay,
         int dayCount, double minimumMinutes = 0)
     {
